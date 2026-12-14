@@ -1304,13 +1304,13 @@ export const PLANNER_CHAT_CONFIG = {
 /** Planner analysis: tidy drafted tasks and break bigger ones into subtasks (rule-based, runs on device). */
 export const PLANNER_ANALYSIS_CONFIG = {
   /** Breaks inside a sentence that start another task ("redo the site, also call mom", "…. Then email Sam"). */
-  clauseSeparator: /(?<=[a-z0-9)][.!?])\s+(?=[A-Za-z])|,?\s+(?:and\s+)?also\s+|,\s*(?:then|plus)\s+|\s+and\s+then\s+|\s+and\s+(?:maybe|probably|perhaps)?\s*(?=(?:call|email|text|message|reply|send|book|buy|order|pay|fix|finish|submit|renew|schedule|cancel|return|pick\s+up|follow\s+up|clean|prepare|review|check|update|write|draft|file|read|meet)\b)/i,
+  clauseSeparator: /(?<=[a-z0-9)][.!?])\s+(?=[A-Za-z])|(?<!(?:^|[.!?]\s+)(?:i|we|you|they|he|she|it))(?:,?\s+(?:and\s+)?also\s+)|,\s*(?:then|plus)\s+|\s+and\s+then\s+|,?\s+(?:and\s+)?(?:after\s+that|afterwards?|once\s+that'?s\s+done),?\s+|\s+and\s+(?:maybe|probably|perhaps)?\s*(?=(?:call|email|text|message|reply|send|book|buy|order|pay|fix|finish|submit|renew|schedule|cancel|return|pick\s+up|follow\s+up|clean|prepare|review|check|update|write|draft|file|read|meet)\b)/i,
   /** Filler that doesn't belong in a task title; stripped repeatedly from the start. */
-  fillerPrefix: /^(?:(?:i|we)\s+(?:really\s+)?(?:need|have|want|got|ought)\s+to\s+|(?:i\s+think\s+)?(?:i|we)\s+(?:should|must|will|could|might|have\s+got\s+to)\s+|(?:i'?m|i\s+am|we'?re|we\s+are)?\s*going\s+to\s+|(?:maybe|probably|perhaps|eventually|definitely|really|actually|finally)\s+|i\s+think\s+|(?:i'?ll|we'?ll|gotta|need\s+to|have\s+to|got\s+to|want\s+to)\s+|(?:don'?t\s+forget|remember|make\s+sure)\s+to\s+|(?:todo|to-do|task|reminder)\s*[:-]\s*|please\s+|(?:and|also|then|plus)\s+)/i,
+  fillerPrefix: /^(?:(?:i|we)\s+(?:really\s+)?(?:need|have|want|got|ought)\s+to\s+|(?:i\s+think\s+)?(?:i|we)\s+(?:should|must|will|could|might|have\s+got\s+to)\s+|(?:i'?m|i\s+am|we'?re|we\s+are)?\s*going\s+to\s+|(?:maybe|probably|perhaps|eventually|definitely|really|actually|finally)\s+|i\s+think\s+|(?:i'?ll|we'?ll|gotta|need\s+to|have\s+to|got\s+to|want\s+to)\s+|(?:don'?t\s+forget|remember|make\s+sure)\s+to\s+|remind\s+me\s+to\s+|(?:todo|to-do|task|reminder)\s*[:-]\s*|please\s+|(?:and|also|then|plus)\s+)/i,
   /** Trailing filler dropped from a title ("…at some point", "…asap"); priority is still read from the original text. */
   fillerSuffix: /\s+(?:at\s+some\s+point|sometime(?:\s+soon)?|soon(?:ish)?|asap|if\s+(?:i|we)\s+can|if\s+possible|when\s+(?:i|we)\s+(?:get|have)\s+(?:a\s+chance|time)|or\s+something|lol)$/i,
   /** Brain-dump sentences that read like a note or feeling rather than a task ("I'm so behind", "Not sure why…"). */
-  noteSentencePattern: /^(?:i'?m|i\s+am|i\s+feel|feeling|it'?s|it\s+is|this\s+(?:is|week|month|weekend)|that\s+(?:is|was)|there'?s|there\s+(?:is|are)|ugh|honestly|lol|wow|so\s+(?:much|many|tired|busy|stressed)|not\s+sure|idk|fyi|note\b|notes?\s*:)/i,
+  noteSentencePattern: /^(?:i'?m|i\s+am|i\s+feel|feeling|it'?s|it\s+is|this\s+(?:is|week|month|weekend)|that\s+(?:is|was)|there'?s|there\s+(?:is|are)|ugh|honestly|lol|wow|so\s+(?:much|many|tired|busy|stressed)|not\s+sure|idk|fyi|note\b|notes?\s*:|(?:quick\s+)?(?:notes?|recap|summary|update)\s+(?:from|on|about|for)\b)/i,
   /** An action buried after context ("I'm so behind but I need to finish the report"); the task starts at the match. */
   embeddedActionPattern: /\b(?:(?:i|we)\s+)?(?:need|have|must|should|gotta|got)\s+to\s+|\b(?:wants|asked|needs|told)\s+me\s+to\s+|\b(?:remember|don'?t\s+forget|make\s+sure)\s+to\s+/i,
   /** Statements of fact or someone else's view ("The client wants blue", "Budget is $5k"): context for a task, not a task. */
@@ -1355,7 +1355,21 @@ export const PLANNER_ANALYSIS_CONFIG = {
   /** A brain-dump line ending with a colon heads the bulleted lines below it ("Website:"). */
   groupHeaderPattern: /:\s*$/,
   /** A title followed by its own steps: "Plan party: invite guests, order cake" or "… including a, b and c". Groups: title, steps. */
-  inlineStepsPattern: /^(.+?)\s*(?::|\s[-–—]\s|\s+(?:including|incl\.?|such as|which means|steps?:?))\s+(.+)$/i,
+  inlineStepsPattern: /^(.+?)\s*(?::|\s[-–—](?=\s)|\s+(?:including|incl\.?|such as|which means|steps?:?))\s+(.+)$/i,
+  /** Openers, greetings and sign-offs in pasted notes or emails; never tasks ("Hi Sam", "Thanks for the call", "Best, Jordan"). */
+  pleasantryPattern: /^(?:good\s+(?:morning|afternoon|evening)\b|(?:thanks|thank\s+you|thx|cheers)\b|(?:best|regards|kind\s+regards|best\s+regards|warm\s+regards|sincerely|talk\s+soon|speak\s+soon)\b[,!.\s]*(?:[a-z]+)?\s*$|sent\s+from\s+my\b)/i,
+  /** Email openers: a greeting followed only by names ("Hi Stephen", "Hello team,"), so "hey call mom" still counts as a task. Case-sensitive for names. */
+  greetingPattern: /^(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear)(?:\s+(?:[A-Z][\w'-]*|team|all|everyone|there|folks))*\s*[,!.]?\s*$|^(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear)\b[^.!?]{0,40},\s*$/,
+  /** Discourse fillers at the start of a sentence, dropped before it is read ("ok so this week is crazy" → "this week is crazy"). */
+  leadingChatterPattern: /^(?:(?:ok(?:ay)?|well|anyway|alright|um+|uh+|hey|hi|hello)\b[,\s]+(?:so\b[,\s]+)?|so,\s+)+/i,
+  /** A sign-off on its own line; the signature lines after it (name, title, phone) are not tasks. */
+  signOffPattern: /^(?:best|regards|kind\s+regards|best\s+regards|warm\s+regards|sincerely|thanks|thank\s+you|cheers|talk\s+soon|speak\s+soon)\b[,!.\s]*$|^sent\s+from\s+my\b/i,
+  /** Requests addressed to the reader become the task itself ("Could you send the deck by Friday?" → "send the deck by Friday"). Replacements stay lowercase so they read as commands, not statements. */
+  requestRewrites: [
+    [/^(?:(?:could|can|would|will)\s+you\s+(?:please\s+)?|please\s+)(?=[a-z])/i, ''],
+    [/^let\s+(?:me|us)\s+know\s+(?:if|whether)\s+you\s+(?:can|could)\s+/i, 'confirm if I can '],
+    [/^(?:we|i)\s+(?:also\s+)?(?:still\s+)?need\s+(?=(?:the|a|an|your|our|my|some)\s)/i, 'get '],
+  ] as ReadonlyArray<readonly [RegExp, string]>,
   /** Inline steps only count as subtasks when there are at least this many. */
   minInlineSteps: 2,
   maxSubtasks: 8,
@@ -1391,7 +1405,12 @@ export const PLANNER_ANALYSIS_CONFIG = {
       steps: ['Set the date and budget', 'Make the guest or attendee list', 'Book the venue or travel', 'Arrange food, supplies and details', 'Send invites and confirm'],
     },
     {
-      pattern: /\b(?:move|moving|declutter|deep\s+clean|spring\s+clean|clean\s+out|organi[sz]e|renovate|paint)\b.*\b(?:house|home|apartment|flat|garage|closet|office|room|kitchen|basement|attic|yard)\b/i,
+      pattern: /\b(?:move|moving|relocat\w*)\b.*\b(?:house|home|apartment|flat|office|place|city|state|country)\b|\bmove\s+(?:out|in)\b/i,
+      minutesPerStep: 45,
+      steps: ['Set the moving date and budget', 'Book movers or a truck', 'Pack room by room', 'Set up utilities, internet and change of address', 'Move in and unpack'],
+    },
+    {
+      pattern: /\b(?:declutter|deep\s+clean|spring\s+clean|clean\s+out|organi[sz]e|renovate|paint)\b.*\b(?:house|home|apartment|flat|garage|closet|office|room|kitchen|basement|attic|yard)\b/i,
       minutesPerStep: 45,
       steps: ['Pick the areas to tackle', 'Get the supplies you need', 'Sort what to keep, donate or toss', 'Work through each area', 'Take away donations and trash'],
     },
@@ -1409,6 +1428,16 @@ export const PLANNER_ANALYSIS_CONFIG = {
       pattern: /\b(?:research|compare|choose|pick|find|shop\s+for|buy)\b.*\b(?:options|vendors?|suppliers?|tools?|providers?|software|laptop|computer|phone|car|insurance|school|daycare|contractor|apartment|house)\b/i,
       minutesPerStep: 30,
       steps: ['Write down what you need and the budget', 'List the options', 'Compare features, reviews and prices', 'Decide and follow through'],
+    },
+    {
+      pattern: /\b(?:learn|get\s+better\s+at|master|pick\s+up)\b.*\b(?:language|spanish|french|german|italian|japanese|chinese|mandarin|korean|portuguese|guitar|piano|instrument|coding|programming|python|javascript|drawing|painting|photography|cooking|skill)\b/i,
+      minutesPerStep: 30,
+      steps: ['Pick a course, app or teacher', 'Set a weekly practice schedule', 'Do the first lesson', 'Practice on the scheduled days', 'Check progress and adjust'],
+    },
+    {
+      pattern: /\b(?:get\s+(?:in|into|back\s+in)\s+shape|get\s+fit|lose\s+weight|build\s+muscle|start\s+(?:working\s+out|running|exercising|lifting)|train\s+for)\b/i,
+      minutesPerStep: 30,
+      steps: ['Set a clear, measurable goal', 'Choose a workout plan', 'Put workouts on the calendar for the week', 'Do the first workout', 'Track progress each week'],
     },
     {
       pattern: /\b(?:launch|campaign|marketing|promote|announce)\b/i,

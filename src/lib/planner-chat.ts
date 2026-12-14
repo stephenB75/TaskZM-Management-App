@@ -30,12 +30,15 @@ import {
   improveTitle,
   isFactSentence,
   isNoteSentence,
+  isPleasantry,
+  isSignOff,
   normalizeShorthand,
   splitTitleDetail,
   splitClauses,
   splitInlineSteps,
   suggestSubtasks,
   taskTitleKey,
+  toActionWording,
 } from './planner-analysis';
 import type { Subtask, Task, TaskPriority } from '../types';
 
@@ -185,14 +188,19 @@ function linePieces(text: string): string[] {
   for (const rawLine of text.split(PLANNER_CHAT_CONFIG.draftSeparator)) {
     const line = rawLine.replace(PLANNER_CHAT_CONFIG.listMarker, '').trim();
     if (!line) continue;
-    pieces.push(...(splitInlineSteps(line) ? [line] : splitClauses(line).map(extractEmbeddedAction)));
+    const lineAsAction = toActionWording(line);
+    if (splitInlineSteps(lineAsAction)) {
+      pieces.push(lineAsAction);
+      continue;
+    }
+    pieces.push(...splitClauses(line).map((piece) => toActionWording(extractEmbeddedAction(piece))).filter(Boolean));
   }
   return pieces;
 }
 
-/** Context rather than something to do: a feeling, a remark, or a statement of fact. */
+/** Context rather than something to do: a greeting, a feeling, a remark, or a statement of fact. */
 function isContextSentence(piece: string): boolean {
-  return isNoteSentence(piece) || isFactSentence(piece);
+  return isPleasantry(piece) || isNoteSentence(piece) || isFactSentence(piece);
 }
 
 export interface ChatDraftsResult {
@@ -264,15 +272,19 @@ interface BrainDumpBlock {
   indent: number;
   isHeader: boolean;
   steps: string[];
+  /** Starts a new paragraph (first line, or after a blank line). */
+  afterBlank: boolean;
 }
 
 /** Group a brain dump into blocks: a "Header:" line or a less-indented line owns the bulleted/indented lines under it. */
 function groupBrainDump(text: string): BrainDumpBlock[] {
   const blocks: BrainDumpBlock[] = [];
   let parent: BrainDumpBlock | null = null;
+  let afterBlank = true;
   for (const raw of text.split(/\r?\n/)) {
     if (!raw.trim()) {
       parent = null;
+      afterBlank = true;
       continue;
     }
     const indent = (raw.match(/^\s*/)?.[0] ?? '').replace(/\t/g, '  ').length;
@@ -287,9 +299,11 @@ function groupBrainDump(text: string): BrainDumpBlock[] {
       indent,
       isHeader: PLANNER_ANALYSIS_CONFIG.groupHeaderPattern.test(content),
       steps: [],
+      afterBlank,
     };
     blocks.push(block);
     parent = block;
+    afterBlank = false;
   }
   return blocks;
 }
@@ -319,15 +333,22 @@ export function parseBrainDump(text: string, existingTitles: string[] = []): Bra
     lastDraft = draft;
   };
 
+  let inSignature = false;
   for (const block of groupBrainDump(text)) {
     if (drafts.length >= PLANNER_CHAT_CONFIG.maxDraftsPerBrainDump) break;
+    if (block.afterBlank) inSignature = false;
+    if (inSignature || isSignOff(block.text)) {
+      inSignature = true;
+      skippedNotes += 1;
+      continue;
+    }
     if (block.steps.length > 0) {
       push(buildDraft(block.text.replace(PLANNER_ANALYSIS_CONFIG.groupHeaderPattern, ''), block.steps));
       continue;
     }
     for (const piece of linePieces(block.text)) {
       if (drafts.length >= PLANNER_CHAT_CONFIG.maxDraftsPerBrainDump) break;
-      if (isNoteSentence(piece)) {
+      if (isPleasantry(piece) || isNoteSentence(piece)) {
         skippedNotes += 1;
         continue;
       }

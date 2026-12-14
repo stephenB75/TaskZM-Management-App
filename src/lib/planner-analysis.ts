@@ -108,6 +108,30 @@ export function extractEmbeddedAction(text: string): string {
   return action ? action : text;
 }
 
+/**
+ * Read a pasted sentence as the action it asks for: drop leading chatter ("ok so…") and turn a request
+ * addressed to the reader ("Could you send the deck by Friday?") into the task ("Send the deck by Friday").
+ */
+export function toActionWording(text: string): string {
+  if (isPleasantry(text)) return text.trim();
+  const base = text.replace(CONFIG.leadingChatterPattern, '').trim();
+  for (const [pattern, replacement] of CONFIG.requestRewrites) {
+    if (pattern.test(base)) return base.replace(pattern, replacement).replace(/\?+\s*$/, '').trim();
+  }
+  return base;
+}
+
+/** Greetings, thanks and sign-offs from pasted emails or notes. */
+export function isPleasantry(text: string): boolean {
+  const trimmed = text.trim();
+  return CONFIG.greetingPattern.test(trimmed) || CONFIG.pleasantryPattern.test(trimmed);
+}
+
+/** A sign-off on its own line ("Best,", "Thanks!"); what follows it is the signature. */
+export function isSignOff(text: string): boolean {
+  return CONFIG.signOffPattern.test(text.trim());
+}
+
 const COMMAND_VERBS = new Set(Object.values(CONFIG.imperativeVerbs));
 
 /** True for a statement of fact or someone else's view ("The client wants blue"), which is context rather than a task. */

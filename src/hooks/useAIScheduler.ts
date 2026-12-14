@@ -1683,17 +1683,24 @@ export function useAIScheduler() {
           }
         }
         
-        // Sort by available hours (most space first), then by date (earlier first)
-        candidateDays.sort((a, b) => {
-          if (b.availableHours !== a.availableHours) {
-            return b.availableHours - a.availableHours; // Most space first
+        // A due date caps the day whenever a day on or before it has room
+        const dueKey = task.dueDate ? getDateKey(new Date(task.dueDate)) : null;
+        const beforeDue = dueKey ? candidateDays.filter(day => getDateKey(day.date) <= dueKey) : [];
+        const pool = beforeDue.length > 0 ? beforeDue : candidateDays;
+        // Urgent and in-progress work goes on the earliest day that fits (AI_SCHEDULING_GUIDELINES §6)
+        const earliestFirst = task.status === 'in-progress'
+          || (aiSettings.priorityBasedScheduling && task.priority === 'urgent');
+
+        // Otherwise most available space first, then earlier date, to balance the schedule
+        pool.sort((a, b) => {
+          if (!earliestFirst && b.availableHours !== a.availableHours) {
+            return b.availableHours - a.availableHours;
           }
-          return a.date.getTime() - b.date.getTime(); // Earlier date first
+          return a.date.getTime() - b.date.getTime();
         });
         
-        // Use the day with the most available space (or earliest if tied)
-        if (candidateDays.length > 0) {
-          const bestDay = candidateDays[0];
+        if (pool.length > 0) {
+          const bestDay = pool[0];
           finalDaysToAdd = bestDay.daysToAdd;
           foundDay = true;
         }
