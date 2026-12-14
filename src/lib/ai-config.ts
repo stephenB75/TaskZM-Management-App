@@ -1377,6 +1377,15 @@ export const PLANNER_ANALYSIS_CONFIG = {
   minutesPerStepFloor: 15,
   /** Quick one-step actions ("Email the accountant about taxes") never get template subtasks. */
   quickActionPattern: /^(?:email|call|phone|text|message|reply|ask|remind|ping|tell|send|forward|book|confirm|cancel)\b/i,
+  /**
+   * Follow-up work on something already underway or a single errand ("Finish the report", "Update the app",
+   * "Buy a laptop"): no template steps unless the text also reads as broad scope.
+   */
+  narrowScopePattern: /^(?:finish|finali[sz]e|wrap\s+up|review|edit|proofread|polish|tweak|touch\s+up|update|fix|patch|submit|print|sign|file|upload|share|publish|check|verify|buy|order|pay|renew|return|pick\s+up|drop\s+off|grab|look\s+(?:at|into)|read|watch)\b/i,
+  /** Wording that makes even a follow-up a bigger job ("Update the whole website", "Fix all the bugs from scratch"). */
+  broadScopePattern: /\b(?:whole|entire|full|complete(?:ly)?|all\s+(?:of\s+)?(?:the|my|our)|from\s+scratch|end[-\s]to[-\s]end|overhaul|top\s+to\s+bottom|start\s+to\s+finish)\b/i,
+  /** A duration the user gave below this many minutes means the item is a single sitting, so it gets no steps. */
+  minMinutesForSteps: 60,
   /** Common bigger tasks and the steps they usually take. Checked in order; the first match wins. */
   templates: [
     {

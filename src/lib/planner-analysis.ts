@@ -4,7 +4,7 @@
  * live in PLANNER_ANALYSIS_CONFIG.
  */
 
-import { PLANNER_ANALYSIS_CONFIG } from './ai-config';
+import { PLANNER_ANALYSIS_CONFIG, PLANNER_PROJECT_CONFIG } from './ai-config';
 import { splitList } from './planner-commands';
 
 const CONFIG = PLANNER_ANALYSIS_CONFIG;
@@ -169,6 +169,29 @@ export function suggestSubtasks(text: string): SubtaskSuggestion | null {
   const template = CONFIG.templates.find((candidate) => candidate.pattern.test(text));
   if (!template) return null;
   return { steps: template.steps.slice(0, CONFIG.maxSubtasks), minutesPerStep: template.minutesPerStep };
+}
+
+/**
+ * Steps for an item only when it needs them: quick actions, follow-ups on work already underway, and items
+ * the user sized as a single sitting stay one task. With `allowGeneral`, a project that fits no template
+ * still gets the general project steps.
+ */
+export function suggestSubtasksIfNeeded(
+  title: string,
+  source: string,
+  options: { explicitMinutes?: number | null; allowGeneral?: boolean } = {},
+): SubtaskSuggestion | null {
+  if (CONFIG.quickActionPattern.test(title)) return null;
+  if (options.explicitMinutes != null && options.explicitMinutes < CONFIG.minMinutesForSteps) return null;
+  if (CONFIG.narrowScopePattern.test(title) && !CONFIG.broadScopePattern.test(source)) return null;
+  const template = suggestSubtasks(title);
+  if (template || !options.allowGeneral) return template;
+  const isProject =
+    PLANNER_PROJECT_CONFIG.projectPattern.test(title) &&
+    title.trim().split(/\s+/).length >= PLANNER_PROJECT_CONFIG.minTitleWords;
+  return isProject
+    ? { steps: PLANNER_PROJECT_CONFIG.generalSteps.slice(0, CONFIG.maxSubtasks), minutesPerStep: PLANNER_PROJECT_CONFIG.minutesPerStep }
+    : null;
 }
 
 /** An estimate that leaves time for every subtask. */

@@ -36,7 +36,7 @@ import {
   splitTitleDetail,
   splitClauses,
   splitInlineSteps,
-  suggestSubtasks,
+  suggestSubtasksIfNeeded,
   taskTitleKey,
   toActionWording,
 } from './planner-analysis';
@@ -151,8 +151,11 @@ export function estimateDraftMinutes(draft: PlannerDraft): number {
   return steps > 0 ? estimateWithSubtasks(base, steps) : base;
 }
 
-/** One draft from one task's text: tidied title, estimate, and subtasks when the task is bigger. */
-function buildDraft(rawSource: string, explicitSteps?: string[]): PlannerDraft | null {
+/**
+ * One draft from one task's text: tidied title, estimate, and subtasks only when the task needs them.
+ * `allowGeneralSteps` gives projects that fit no template the general project steps.
+ */
+function buildDraft(rawSource: string, explicitSteps?: string[], allowGeneralSteps = false): PlannerDraft | null {
   const source = normalizeShorthand(rawSource);
   const listedSteps = explicitSteps?.slice(0, PLANNER_ANALYSIS_CONFIG.maxSubtasks);
   const inline = listedSteps?.length ? { title: source, steps: listedSteps } : splitInlineSteps(source);
@@ -173,11 +176,14 @@ function buildDraft(rawSource: string, explicitSteps?: string[]): PlannerDraft |
     ...(when && keepsWhen ? { when: { date: when.date.toISOString(), hasTime: when.hasTime } } : {}),
   };
   const baseMinutes = Math.round(estimateTaskHours({ ...draftToTask(draft), estimatedTime: null }) * MINUTES_PER_HOUR);
-  const suggestion = inline || PLANNER_ANALYSIS_CONFIG.quickActionPattern.test(title) ? null : suggestSubtasks(title);
+  const statedMinutes = explicitMinutes(source);
+  const suggestion = inline
+    ? null
+    : suggestSubtasksIfNeeded(title, source, { explicitMinutes: statedMinutes, allowGeneral: allowGeneralSteps });
   const subtasks = cleanSteps(inline?.steps ?? suggestion?.steps ?? [], title);
   if (subtasks.length > 0) draft.subtasks = subtasks;
   draft.estimatedMinutes =
-    explicitMinutes(source) ??
+    statedMinutes ??
     (subtasks.length > 0 ? estimateWithSubtasks(baseMinutes, subtasks.length, suggestion?.minutesPerStep) : baseMinutes);
   return draft;
 }
@@ -362,7 +368,7 @@ export function parseBrainDump(text: string, existingTitles: string[] = []): Bra
         }
         continue;
       }
-      push(buildDraft(piece));
+      push(buildDraft(piece, undefined, true));
     }
   }
   return { drafts, skippedNotes, skippedDuplicates, details };
