@@ -75,6 +75,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "postinstall": "bash scripts/icloud-guard.sh",
     "prebuild": "node scripts/update-service-worker-cache.js",
     "build": "npm run build --prefix src",
     "serve": "npm run serve --prefix src",

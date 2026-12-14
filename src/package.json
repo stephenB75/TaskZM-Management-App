@@ -19,7 +19,7 @@
     "cap:ios": "cap open ios",
     "cap:ios:setup": "cd ios/App && chmod +x setup-xcode.sh && ./setup-xcode.sh",
     "cap:android": "cap open android",
-    "postinstall": "node ../scripts/patch-capacitor-wkprocesspool.cjs"
+    "postinstall": "node ../scripts/patch-capacitor-wkprocesspool.cjs && bash ../scripts/icloud-guard.sh"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
