@@ -11,6 +11,8 @@ cd "$ROOT"
 echo "🔄 TaskZM — sync all platforms"
 echo "=============================="
 
+bash scripts/icloud-guard.sh
+
 echo "📦 Updating service worker cache from package.json version..."
 node scripts/update-service-worker-cache.js
 
@@ -27,6 +29,7 @@ fi
 
 echo "📱 Syncing Capacitor (iOS + Android)..."
 npm run cap:sync --prefix src
+bash scripts/icloud-guard.sh
 
 if [[ -f src/ios/App/Gemfile ]]; then
   echo "🍎 Verifying iOS CocoaPods..."
