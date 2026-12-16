@@ -279,6 +279,20 @@ img[alt="TaskZM Logo"] {
     min-width: 44px;
   }
 
+  /* Close / remove X buttons keep their small look but get the same 44px tap area via an invisible hit box */
+  [data-close-button]:not(.absolute):not(.fixed) {
+    position: relative;
+  }
+  [data-close-button]::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+
   /* Optimize font rendering on mobile */
   body {
     -webkit-font-smoothing: antialiased;
