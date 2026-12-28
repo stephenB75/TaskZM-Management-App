@@ -857,7 +857,7 @@ export function InboxView() {
                 </div>
             )}
             {/* Filters */}
-            <div className="flex flex-col gap-3">
+            <div className="taskzm-inbox-filters flex flex-col gap-3">
               <div className="relative">
                 <Icon name="search" size={ICON_SIZE_MD} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                 <Input

@@ -121,7 +121,8 @@ function SheetContent({
             height: CLOSE_BUTTON.size,
             minHeight: CLOSE_BUTTON.size,
             top: side === "bottom" ? CLOSE_BUTTON.inset : `calc(${CLOSE_BUTTON.inset} + ${SHEET_SAFE_AREA.top})`,
-            right: `calc(${CLOSE_BUTTON.inset} + ${SHEET_SAFE_AREA.right})`,
+            // A left sheet ends mid-screen, away from the right safe area.
+            right: side === "left" ? CLOSE_BUTTON.inset : `calc(${CLOSE_BUTTON.inset} + ${SHEET_SAFE_AREA.right})`,
           }}
         >
           <Icon name="x" size={CLOSE_BUTTON.iconPx} />

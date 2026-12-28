@@ -155,7 +155,7 @@ export const PLANNER_UI_TEXT = {
     today: 'Today',
     week: 'Week',
     month: 'Month',
-    agendaEyebrow: (isToday: boolean) => (isToday ? 'Today' : 'Agenda'),
+    agendaEyebrow: (isToday: boolean, isTomorrow = false) => (isToday ? 'Today' : isTomorrow ? 'Tomorrow' : 'Agenda'),
     taskCount: (count: number) => plural(count, 'item'),
     emptyTitle: 'Nothing planned',
     emptyHint: 'Ask the planner to fill this day.',

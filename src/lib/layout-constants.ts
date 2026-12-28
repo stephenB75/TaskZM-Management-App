@@ -42,7 +42,7 @@ export const HEADER_HEIGHT = 73;
 // Then add safe area inset for notched devices
 // IMPORTANT: This spacer is INSIDE the scrollable container and pushes content down
 export const HEADER_MOBILE_SPACER_HEIGHT = 73; // Matches header height exactly (73px total with border-box) - must be exact to prevent content from being hidden
-export const HEADER_MOBILE_SAFE_AREA_SPACER = `calc(${HEADER_MOBILE_SPACER_HEIGHT}px + env(safe-area-inset-top, 0px))`; // 73px + safe area
+export const HEADER_MOBILE_SAFE_AREA_SPACER = `calc(var(--mobile-header-height, ${HEADER_MOBILE_SPACER_HEIGHT}px) + env(safe-area-inset-top, 0px))`; // header height + safe area
 
 /** Dynamic Island / status-bar clearance when env() is unavailable on native iOS toasts. */
 export const IOS_NATIVE_TOAST_TOP_MIN_PX = 59;
@@ -50,6 +50,16 @@ export const IOS_NATIVE_TOAST_TOP_MIN_PX = 59;
 // Header-specific constants
 export const HEADER_PADDING_X_MOBILE = '0.75rem'; // px-3 = 0.75rem (12px) - right padding only
 export const HEADER_PADDING_Y_MOBILE = '1rem'; // py-4 = 1rem (16px)
+/**
+ * Mobile chrome sizes that change with the viewport shape. The values live in globals.css ("Mobile chrome")
+ * so one media query moves the header, tab bar, scroll padding, and sheets together:
+ * short screens get slimmer bars, and short landscape screens get the tab bar as a rail on the trailing side.
+ */
+export const MOBILE_HEADER_HEIGHT = `var(--mobile-header-height, ${HEADER_HEIGHT}px)`;
+export const MOBILE_HEADER_PADDING_Y = `var(--mobile-header-padding-y, ${HEADER_PADDING_Y_MOBILE})`;
+/** Space kept clear on the leading / trailing side of mobile content: device safe area, plus the rail when shown. */
+export const MOBILE_CONTENT_INSET_LEFT = 'env(safe-area-inset-left, 0px)';
+export const MOBILE_CONTENT_INSET_RIGHT = 'max(var(--nav-rail-width, 0px), env(safe-area-inset-right, 0px))';
 export const HEADER_PADDING_X_DESKTOP = '0.5rem'; // px-2 = 0.5rem (8px) - right padding only
 export const HEADER_PADDING_Y_DESKTOP = '0.5rem'; // py-2 = 0.5rem (8px)
 // Internal content padding for left side only (applied to inner container)
@@ -233,14 +243,20 @@ export const VIEWPORT_BREAKPOINTS = {
 } as const;
 
 /**
- * Foldables and dual-screen phones (Galaxy Z Fold inner screen, Surface Duo spanned, iPad portrait).
+ * Foldables and dual-screen phones (iPhone Duo and Galaxy Z Fold inner screens, Surface Duo spanned, iPad portrait).
  * Inside the mobile layout, wide or two-segment viewports show Upcoming and Calendar side by side;
  * a reported hinge splits the panes at the fold.
+ *
+ * iPhone Duo page sizes in Safari 27.1 (https://webkit.org/blog/18486/webkit-features-for-safari-27-1/):
+ * outer 382x580 / 594x368, inner 669x867 / 951x585, side-by-side windows 385x571.
+ * The tall query covers the inner screen in portrait; its height keeps the closed phone in landscape on one pane.
  */
 const FOLDABLE_DUAL_PANE_MIN_WIDTH_PX = 680;
+const FOLDABLE_TALL_DUAL_PANE_MIN_WIDTH_PX = 640;
+const FOLDABLE_TALL_DUAL_PANE_MIN_HEIGHT_PX = 560;
 export const FOLDABLE_LAYOUT = {
   dualPaneMinWidthPx: FOLDABLE_DUAL_PANE_MIN_WIDTH_PX,
-  dualPaneQuery: `(min-width: ${FOLDABLE_DUAL_PANE_MIN_WIDTH_PX}px)`,
+  dualPaneQuery: `(min-width: ${FOLDABLE_DUAL_PANE_MIN_WIDTH_PX}px), (min-width: ${FOLDABLE_TALL_DUAL_PANE_MIN_WIDTH_PX}px) and (min-height: ${FOLDABLE_TALL_DUAL_PANE_MIN_HEIGHT_PX}px)`,
   twoSegmentQuery: '(horizontal-viewport-segments: 2)',
 } as const;
 
@@ -498,16 +514,18 @@ export const NAV_BAR_SPACER_HEIGHT = NAV_BAR_HEIGHT; // Legacy: content row only
 /** Equal vertical inset for tab content within the nav content row (above/below icon+label block). */
 export const NAV_BAR_CONTENT_VERTICAL_PADDING = '0.625rem';
 /** Top/bottom inset — splits home-indicator safe area so icon+label sit centered in full nav footprint. */
-export const NAV_BAR_PADDING_TOP = `calc(${NAV_BAR_CONTENT_VERTICAL_PADDING} + env(safe-area-inset-bottom, 0px) / 2)`;
+export const NAV_BAR_PADDING_TOP = `var(--nav-bar-padding-top, calc(${NAV_BAR_CONTENT_VERTICAL_PADDING} + env(safe-area-inset-bottom, 0px) / 2))`;
+/** Tab row height; slimmer on short screens (see "Mobile chrome" in globals.css). */
+export const NAV_BAR_ROW_HEIGHT = `var(--nav-bar-row-height, ${NAV_BAR_HEIGHT}px)`;
 export const NAV_BAR_PADDING_BOTTOM = `calc(${NAV_BAR_CONTENT_VERTICAL_PADDING} + env(safe-area-inset-bottom, 0px) / 2)`;
-/** Full fixed nav footprint: top inset + content row + home-indicator safe area. */
-export const NAV_BAR_BOTTOM_PADDING_MOBILE = `calc(${NAV_BAR_PADDING_TOP} + ${NAV_BAR_HEIGHT}px + env(safe-area-inset-bottom, 0px))`;
+/** Height the nav takes from the bottom of the screen: top inset + content row + safe area, or only the safe area when it is a side rail. */
+export const NAV_BAR_BOTTOM_PADDING_MOBILE = `var(--nav-bar-clearance, calc(${NAV_BAR_PADDING_TOP} + ${NAV_BAR_ROW_HEIGHT} + env(safe-area-inset-bottom, 0px)))`;
 /** Full fixed nav footprint: content row + home-indicator safe area (single centered block). */
 export const NAV_BAR_HEIGHT_WITH_SAFE_AREA = NAV_BAR_BOTTOM_PADDING_MOBILE;
 export const NAV_BAR_SCROLL_BUFFER = 8; // Small buffer so last list item clears the nav bar when scrolled
 export const NAV_BAR_SCROLL_BUFFER_REM = '0.5rem';
 /** Scroll container padding above fixed nav (top inset + height + safe area + buffer). */
-export const NAV_BAR_SCROLL_PADDING_MOBILE = `calc(${NAV_BAR_PADDING_TOP} + ${NAV_BAR_HEIGHT}px + env(safe-area-inset-bottom, 0px) + ${NAV_BAR_SCROLL_BUFFER}px)`;
+export const NAV_BAR_SCROLL_PADDING_MOBILE = `calc(${NAV_BAR_BOTTOM_PADDING_MOBILE} + ${NAV_BAR_SCROLL_BUFFER}px)`;
 /** Gap between icon and label — keep smaller than vertical padding for balanced look. */
 export const NAV_BAR_ICON_LABEL_GAP = '0.125rem';
 export const NAV_BAR_BUTTON_PADDING_TOP = '0';
@@ -601,7 +619,7 @@ export const DIALOG_MOBILE_SHEET_SLIDE_MS = 1200;
 /** Wider than a narrow card, capped so a phone sheet does not span the screen. */
 export const DIALOG_MOBILE_SHEET_WIDTH = 'min(26rem, 86vw)';
 export const DIALOG_MOBILE_SHEET_CLASS =
-  `max-sm:!top-auto max-sm:!bottom-[var(--dialog-above-nav)] max-sm:!left-1/2 max-sm:!right-auto max-sm:!w-[var(--dialog-sheet-width)] max-sm:!max-w-[var(--dialog-sheet-width)] max-sm:!h-auto max-sm:!max-h-[min(70dvh,calc(100dvh-var(--dialog-above-nav)-env(safe-area-inset-top,0px)-1rem))] max-sm:!rounded-t-2xl max-sm:!rounded-b-none max-sm:data-[state=open]:![animation:taskzm-sheet-up_${DIALOG_MOBILE_SHEET_SLIDE_MS}ms_ease-out_both] max-sm:data-[state=closed]:![animation:taskzm-sheet-down_${DIALOG_MOBILE_SHEET_SLIDE_MS}ms_ease-in_both]`;
+  `max-sm:!top-auto max-sm:!bottom-[var(--dialog-above-nav)] max-sm:!left-[calc(var(--dialog-sheet-width)/2)] max-sm:!right-auto max-sm:!w-[var(--dialog-sheet-width)] max-sm:!max-w-[var(--dialog-sheet-width)] max-sm:!h-auto max-sm:!max-h-[min(var(--dialog-sheet-max-height),calc(100dvh-var(--dialog-above-nav)-env(safe-area-inset-top,0px)-1rem))] max-sm:!rounded-t-2xl max-sm:!rounded-b-none max-sm:data-[state=open]:![animation:taskzm-sheet-up_${DIALOG_MOBILE_SHEET_SLIDE_MS}ms_ease-out_both] max-sm:data-[state=closed]:![animation:taskzm-sheet-down_${DIALOG_MOBILE_SHEET_SLIDE_MS}ms_ease-in_both]`;
 export const MOBILE_HOME_CHART_HEIGHT_PX = 140;
 export const APP_CANVAS_CLASS = 'bg-white dark:bg-gray-950';
 export const DIALOG_SHEET_CLASS = 'rounded-2xl border-0 bg-background shadow-none';
@@ -1058,13 +1076,13 @@ export const DASHBOARD_WEEK_CAROUSEL = {
 export const DESKTOP_PADDING_TOP = '3rem'; // padding-top: 3rem for desktop views
 // Mobile scroll container padding to ensure content is not hidden by fixed header when scrolling up
 // Header height already includes safe area inset in its padding, so we match that total height
-export const MOBILE_SCROLL_CONTAINER_PADDING_TOP = `calc(${HEADER_HEIGHT}px + env(safe-area-inset-top, 0px))`; // Header height + safe area for top padding on scroll container (matches header's actual height)
+export const MOBILE_SCROLL_CONTAINER_PADDING_TOP = `calc(${MOBILE_HEADER_HEIGHT} + env(safe-area-inset-top, 0px))`; // Header height + safe area for top padding on scroll container (matches header's actual height)
 /** Min height for mobile scroll/content areas between fixed header and bottom nav (includes safe areas). */
-export const MOBILE_SCROLL_CONTAINER_MIN_HEIGHT = `calc(var(--viewport-height, 100vh) - ${HEADER_HEIGHT}px - env(safe-area-inset-top, 0px) - ${NAV_BAR_HEIGHT}px - env(safe-area-inset-bottom, 0px))`;
+export const MOBILE_SCROLL_CONTAINER_MIN_HEIGHT = `calc(var(--viewport-height, 100vh) - ${MOBILE_HEADER_HEIGHT} - env(safe-area-inset-top, 0px) - ${NAV_BAR_ROW_HEIGHT} - env(safe-area-inset-bottom, 0px))`;
 /** Min height for mobile content below optional chrome (e.g. week carousel) between header and nav. */
 export function getMobileViewportContentMinHeight(extraChromeOffsetPx = 0): string {
   const extra = extraChromeOffsetPx > 0 ? ` - ${extraChromeOffsetPx}px` : '';
-  return `calc(var(--viewport-height, 100vh) - ${HEADER_HEIGHT}px - env(safe-area-inset-top, 0px) - ${NAV_BAR_HEIGHT}px - env(safe-area-inset-bottom, 0px)${extra})`;
+  return `calc(var(--viewport-height, 100vh) - ${MOBILE_HEADER_HEIGHT} - env(safe-area-inset-top, 0px) - ${NAV_BAR_ROW_HEIGHT} - env(safe-area-inset-bottom, 0px)${extra})`;
 }
 export const SETTINGS_PANEL_AVATAR_SIZE_VALUE = '2rem'; // width/height: 2rem for avatar
 export const SETTINGS_PANEL_START_TOUR_BUTTON_HEIGHT = '1.6rem'; // 20% smaller than default h-8 (2rem)

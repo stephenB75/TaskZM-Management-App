@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { cn } from "../lib/utils";
 import { useTasks } from "../contexts/TaskContext";
 import {
-  NAV_BAR_HEIGHT,
+  NAV_BAR_ROW_HEIGHT,
   NAV_BAR_LAYOUT_VERSION,
   NAV_BAR_ICON_SIZE,
   NAV_BAR_ICON_SLOT_SIZE,
@@ -133,7 +133,7 @@ export function BottomNav({
 
   return (
     <motion.nav
-      className="native-hide-with-keyboard lg:hidden fixed bottom-0 left-0 right-0 bg-card border-t border-border overflow-visible transition-transform duration-200 ease-out"
+      className="taskzm-bottom-nav native-hide-with-keyboard lg:hidden fixed bottom-0 left-0 right-0 bg-card border-t border-border overflow-visible transition-transform duration-200 ease-out"
       initial={{ y: NAV_BAR_INITIAL_Y_OFFSET }}
       animate={{ y: 0 }}
       transition={{ duration: NAV_BAR_ANIMATION_DURATION, ease: "easeOut" }}
@@ -158,12 +158,12 @@ export function BottomNav({
       )}
 
       <div
-        className="relative grid w-full overflow-visible bg-card"
+        className="taskzm-bottom-nav-tabs relative grid w-full overflow-visible bg-card"
         data-tour="bottom-nav"
         data-nav-layout={NAV_BAR_LAYOUT_VERSION}
         style={{
           gridTemplateColumns: `repeat(${NAV_BAR_TAB_COUNT}, minmax(0, 1fr))`,
-          height: `${NAV_BAR_HEIGHT}px`,
+          height: NAV_BAR_ROW_HEIGHT,
           alignItems: 'center',
           justifyItems: 'center',
         }}

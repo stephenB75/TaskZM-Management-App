@@ -5,6 +5,7 @@ import { Icon } from '../Icon';
 import { useTasks } from '../../contexts/TaskContext';
 import { useSheetItem } from '../../hooks/useSheetItem';
 import { useCalendarEvents, type CalendarEvent } from '../../hooks/useCalendarEvents';
+import { useUpNext } from '../../hooks/useUpNext';
 import { useMobileLayout } from '../../hooks/useMobileLayout';
 import { homeAgendaOn, isAllDayCalendarEvent, type HomeAgendaItem } from '../../lib/home-task-groups';
 import { MOBILE_HOME_UI_TEXT, PLANNER_UI_TEXT } from '../../lib/navigation-constants';
@@ -109,18 +110,26 @@ function AgendaEventRow({ event }: { event: CalendarEvent }) {
   );
 }
 
-function MobileWeek({ anchor, onOpenTask }: { anchor: Date; onOpenTask: (task: Task) => void }) {
+function MobileWeek({
+  anchor,
+  homeKey,
+  pickedKey,
+  onPick,
+  onOpenTask,
+}: {
+  anchor: Date;
+  /** Day shown until the user picks one. */
+  homeKey: string;
+  pickedKey: string | null;
+  onPick: (key: string) => void;
+  onOpenTask: (task: Task) => void;
+}) {
   const { tasks } = useTasks();
   const days = useMemo(() => weekOf(anchor), [anchor]);
   const todayKey = getDateString(new Date());
-  const [selectedKey, setSelectedKey] = useState(() =>
-    days.some((day) => getDateString(day) === todayKey) ? todayKey : getDateString(days[0]),
-  );
-  useEffect(() => {
-    if (!days.some((day) => getDateString(day) === selectedKey)) {
-      setSelectedKey(days.some((day) => getDateString(day) === todayKey) ? todayKey : getDateString(days[0]));
-    }
-  }, [days, selectedKey, todayKey]);
+  const tomorrowKey = getDateString(addDays(new Date(), 1));
+  const dayKeys = days.map(getDateString);
+  const selectedKey = [pickedKey, homeKey, todayKey].find((key) => key !== null && dayKeys.includes(key)) ?? dayKeys[0];
 
   const weekEnd = useMemo(() => {
     const end = addDays(days[days.length - 1], 1);
@@ -146,7 +155,7 @@ function MobileWeek({ anchor, onOpenTask }: { anchor: Date; onOpenTask: (task: T
               data-has-items={homeAgendaOn(tasks, events, day).length > 0 ? 'true' : undefined}
               onClick={() => {
                 void triggerSelectionHaptic();
-                setSelectedKey(key);
+                onPick(key);
               }}
             >
               <span>{day.toLocaleDateString(undefined, { weekday: 'short' })}</span>
@@ -159,7 +168,7 @@ function MobileWeek({ anchor, onOpenTask }: { anchor: Date; onOpenTask: (task: T
       <div className="planner-scroll">
         <div className="planner-agenda-heading">
           <div>
-            <span className="planner-eyebrow">{TEXT.agendaEyebrow(selectedKey === todayKey)}</span>
+            <span className="planner-eyebrow">{TEXT.agendaEyebrow(selectedKey === todayKey, selectedKey === tomorrowKey)}</span>
             <h3 className="planner-title" style={{ fontSize: PLANNER_LAYOUT.agendaTitleFontPx }}>
               {selected.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
             </h3>
@@ -464,11 +473,38 @@ function DesktopWeek({ anchor, onOpenTask }: { anchor: Date; onOpenTask: (task: 
   );
 }
 
-export function PlannerCalendar({ className, mode: requestedMode = 'week' }: { className?: string; mode?: CalendarMode }) {
+export function PlannerCalendar({
+  className,
+  mode: requestedMode = 'week',
+  besideTimeline = false,
+}: {
+  className?: string;
+  mode?: CalendarMode;
+  /** Two-pane layout: open on the day after the timeline's day, so the panes do not repeat each other. */
+  besideTimeline?: boolean;
+}) {
+  const { tasks } = useTasks();
+  const { now, dayKey } = useUpNext(tasks);
   const isMobile = useMobileLayout();
   const editor = useSheetItem<Task>();
   const mode: CalendarMode = isMobile ? 'week' : requestedMode;
-  const [anchor, setAnchor] = useState(() => new Date());
+  const homeKey = besideTimeline ? getDateString(addDays(new Date(`${dayKey}T00:00:00`), 1)) : getDateString(now);
+  const homeDay = useMemo(() => new Date(`${homeKey}T00:00:00`), [homeKey]);
+  // Null until the user browses, so the calendar keeps following its home day.
+  const [browsedAnchor, setBrowsedAnchor] = useState<Date | null>(null);
+  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  const anchor = browsedAnchor ?? homeDay;
+
+  // When the timeline moves to another day the calendar moves with it. Folding the device is not a move, so a picked day stays.
+  const followed = useRef({ besideTimeline, homeKey });
+  useEffect(() => {
+    const previous = followed.current;
+    followed.current = { besideTimeline, homeKey };
+    if (besideTimeline && previous.besideTimeline && previous.homeKey !== homeKey) {
+      setBrowsedAnchor(null);
+      setPickedKey(null);
+    }
+  }, [besideTimeline, homeKey]);
 
   const openTask = (task: Task) => {
     editor.show(task);
@@ -481,20 +517,34 @@ export function PlannerCalendar({ className, mode: requestedMode = 'week' }: { c
         mode={mode}
         anchor={anchor}
         onShift={(direction) =>
-          setAnchor((current) =>
+          setBrowsedAnchor(
             mode === 'month'
-              ? new Date(current.getFullYear(), current.getMonth() + direction, 1)
-              : addDays(current, direction * DAYS_IN_WEEK),
+              ? new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1)
+              : addDays(anchor, direction * DAYS_IN_WEEK),
           )
         }
-        onToday={() => setAnchor(new Date())}
+        onToday={() => {
+          const today = new Date();
+          setBrowsedAnchor(today);
+          setPickedKey(getDateString(today));
+        }}
       />
       {mode === 'month' ? (
         <div className="planner-scroll">
           <MonthCalendarView mobileMode={isMobile} date={anchor} hideHeader />
         </div>
       ) : isMobile ? (
-        <MobileWeek anchor={anchor} onOpenTask={openTask} />
+        <MobileWeek
+          anchor={anchor}
+          homeKey={homeKey}
+          pickedKey={pickedKey}
+          onPick={(key) => {
+            // Hold this week too, so the picked day stays in view if the home day changes.
+            setBrowsedAnchor(anchor);
+            setPickedKey(key);
+          }}
+          onOpenTask={openTask}
+        />
       ) : (
         <DesktopWeek anchor={anchor} onOpenTask={openTask} />
       )}
