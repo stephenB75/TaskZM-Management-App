@@ -1,6 +1,7 @@
 import React from "react";
 // Icons migrated to Icon component
 import { Icon } from "./Icon";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { Button } from "./ui/button";
 import {
   Sheet,
@@ -145,6 +146,8 @@ export function AppSidebar({
         </p>
       </div>
 
+      <WorkspaceSwitcher variant="menu" />
+
       {/* Navigation */}
       <div className="flex min-h-0 flex-1 flex-col justify-start gap-2 overflow-y-auto pt-4">
         {menuItems
@@ -237,7 +240,12 @@ export function AppSidebar({
             return (
               <React.Fragment key={item.id}>
                 {index === RAIL_SECONDARY_START ? <span className="planner-rail-divider" aria-hidden /> : null}
-                {item.id === "settings" ? <span className="flex-1" aria-hidden /> : null}
+                {item.id === "settings" ? (
+                  <>
+                    <span className="flex-1" aria-hidden />
+                    <WorkspaceSwitcher variant="rail" />
+                  </>
+                ) : null}
                 <button
                   type="button"
                   aria-label={item.label}

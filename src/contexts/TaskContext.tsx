@@ -69,6 +69,8 @@ import {
 import { TIME_ROUNDING_INTERVAL_MINUTES } from '../lib/ai-config';
 import { COLOR_PROJECT_DEFAULT } from '../lib/color-theme';
 import { createDefaultRolloverSettings, createDefaultTaskContext, mergeHoursSettings } from '../lib/context-defaults';
+import { WORKSPACE_UI_TEXT } from '../lib/workspace-constants';
+import { PENDING_DELETES_KEY, PENDING_SAVES_KEY, getActiveWorkspace, isViewOnly } from '../lib/workspace-session';
 
 interface TaskContextType {
   tasks: Task[];
@@ -129,8 +131,6 @@ function applyRecurringOccurrenceIdsMigrationIfNeeded(taskList: Task[]): Task[] 
   return next;
 }
 
-const PENDING_DELETES_KEY = 'pending_task_deletes';
-
 function readPendingDeletes(userId?: string): Set<string> {
   return new Set(getFromLocalStorage<string[]>(PENDING_DELETES_KEY, [], userId));
 }
@@ -152,9 +152,6 @@ async function flushPendingDeletes(wsId: string, taskIds: string[], userId?: str
   return confirmed;
 }
 
-/** Ids of tasks created on this device that the server has not confirmed yet. */
-const PENDING_SAVES_KEY = 'pending_task_saves';
-
 function readPendingSaves(userId?: string): Set<string> {
   return new Set(getFromLocalStorage<string[]>(PENDING_SAVES_KEY, [], userId));
 }
@@ -163,6 +160,26 @@ function updatePendingSaves(userId: string | undefined, update: (pending: Set<st
   const pending = readPendingSaves(userId);
   update(pending);
   saveToLocalStorage(PENDING_SAVES_KEY, Array.from(pending), userId);
+}
+
+const editorChanges = new WeakMap<object, unknown>();
+
+/**
+ * Viewers can look at everything; every change is stopped here with one explanation.
+ * The wrapper is cached per function so its identity only changes when the function does.
+ */
+function forEditors<Args extends unknown[]>(change: (...args: Args) => Promise<void>): (...args: Args) => Promise<void> {
+  const cached = editorChanges.get(change) as ((...args: Args) => Promise<void>) | undefined;
+  if (cached) return cached;
+  const guarded = async (...args: Args): Promise<void> => {
+    if (isViewOnly()) {
+      toast.info(WORKSPACE_UI_TEXT.viewOnlyTitle, { description: WORKSPACE_UI_TEXT.viewOnlyBody });
+      return;
+    }
+    await change(...args);
+  };
+  editorChanges.set(change, guarded);
+  return guarded;
 }
 
 /** Re-sends queued task creates and dequeues only the ones the server confirmed. */
@@ -3435,6 +3452,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     if (!rolloverSettings.autoRollover || !user) return;
     // Wait for the task list so an empty first render doesn't use up today's check.
     if (isLoading) return;
+    if (isViewOnly()) return;
 
     const todayString = getDateString(new Date());
     const lastCheck = getFromLocalStorage<string>(ROLLOVER_UI_TEXT.lastCheckStorageKey, '', user.id);
@@ -3443,7 +3461,10 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => {
       // Roll over incomplete, non-recurring tasks whose scheduled day is before today.
       // Inbox tasks (no scheduledDate) and tasks already moved to today or later stay put.
+      // In someone else's workspace, only the user's own tasks move.
+      const isShared = getActiveWorkspace()?.isOwner === false;
       const tasksToRollover = tasks.filter((task) => {
+        if (isShared && task.createdBy !== user.id && !task.assignedTo?.includes(user.id)) return false;
         if (task.status === 'done') return false;
         if (task.recurrence && task.recurrence.type !== 'none') return false;
         if (!task.scheduledDate) return false;
@@ -3488,27 +3509,27 @@ export function TaskProvider({ children }: { children: ReactNode }) {
         isLoading,
         isSyncing,
         lastSync,
-        addTask,
-        updateTask,
-        deleteTask,
-        bulkDeleteTasks,
-        addProject,
-        updateProject,
-        addFolder,
-        updateFolder,
-        deleteFolder,
-        addAvailableTag,
-        removeAvailableTag,
+        addTask: forEditors(addTask),
+        updateTask: forEditors(updateTask),
+        deleteTask: forEditors(deleteTask),
+        bulkDeleteTasks: forEditors(bulkDeleteTasks),
+        addProject: forEditors(addProject),
+        updateProject: forEditors(updateProject),
+        addFolder: forEditors(addFolder),
+        updateFolder: forEditors(updateFolder),
+        deleteFolder: forEditors(deleteFolder),
+        addAvailableTag: forEditors(addAvailableTag),
+        removeAvailableTag: forEditors(removeAvailableTag),
         setFilters,
         setViewConfig,
-        updateHoursSettings,
-        updateRolloverSettings,
+        updateHoursSettings: forEditors(updateHoursSettings),
+        updateRolloverSettings: forEditors(updateRolloverSettings),
         pendingRollover,
         confirmRollover,
         dismissRollover,
         syncWithServer,
         ensureWorkspace,
-        addTaskSeries,
+        addTaskSeries: forEditors(addTaskSeries),
       }}
     >
       {children}

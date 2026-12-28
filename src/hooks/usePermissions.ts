@@ -2,6 +2,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { TeamContext } from '../contexts/TeamContext';
 import { useContext, useMemo } from 'react';
 import { toast } from '../lib/toast-wrapper';
+import { useWorkspaces } from './useWorkspaces';
 
 export type UserRole = 'admin' | 'member' | 'viewer';
 
@@ -32,6 +33,7 @@ const DEFAULT_PERMISSIONS: Permissions = {
  */
 export function usePermissions(): Permissions {
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspaces();
   
   // Safely get team context - handle case where TeamProvider might not be available yet
   const teamContext = useContext(TeamContext);
@@ -47,12 +49,12 @@ export function usePermissions(): Permissions {
       // Get current user's team member info (only if getTeamMember is available and user has an id)
       const currentUserMember = getTeamMember && user?.id ? getTeamMember(user.id) : undefined;
       
-      // If user is not in team members list or TeamProvider not available, default to admin (workspace owner)
-      if (!currentUserMember) {
+      // The server reports the role with the workspace. Without it (offline, first load) use the
+      // team list; the server still refuses anything the role does not allow.
+      const role = activeWorkspace?.role ?? currentUserMember?.role;
+      if (!role) {
         return DEFAULT_PERMISSIONS;
       }
-
-      const role = currentUserMember.role || 'member';
 
       // Define permissions based on role
       switch (role) {
@@ -97,7 +99,7 @@ export function usePermissions(): Permissions {
       console.error('Error calculating permissions:', error);
       return DEFAULT_PERMISSIONS;
     }
-  }, [user, teamMembers, getTeamMember]);
+  }, [user, teamMembers, getTeamMember, activeWorkspace?.role]);
 
   // Always return a valid permissions object - useMemo should never return undefined, but be extra safe
   return permissions ?? DEFAULT_PERMISSIONS;

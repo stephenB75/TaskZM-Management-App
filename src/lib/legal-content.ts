@@ -90,6 +90,7 @@ export const PRIVACY_POLICY: LegalDocument = {
           'Railway: web app hosting',
           'RevenueCat, with Apple, Google or Stripe: subscriptions and payments',
           'Resend: invitation and service emails',
+          'Google Tag Manager: website measurement on app.taskzm.com only, not in the iPhone, iPad or Android apps',
           'Apple and Google: push notification delivery',
           'Groq: only if you turn on the Enhanced AI planner',
         ],

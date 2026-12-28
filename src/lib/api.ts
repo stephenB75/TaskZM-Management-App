@@ -1,5 +1,6 @@
 import { publicAnonKey } from '../utils/supabase/info';
 import type { Task, TimeTrackingSession, Activity, Folder, UserAward } from '../types';
+import { applyServerWorkspaces } from './workspace-session';
 import { logger } from './logger';
 import type { Domain } from './domain-types';
 import { supabase } from './supabase-client';
@@ -150,6 +151,39 @@ export async function signup(email: string, password: string, name: string) {
 }
 
 // Workspace API
+async function workspaceRequest(path: string, method: string, body?: unknown) {
+  const response = await fetchWithAuthRetry(`${API_BASE}${path}`, {
+    method,
+    headers: getHeaders(),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
+/** Create a workspace besides the one that came with the account (Pro Yearly). */
+export async function createAdditionalWorkspace(name: string): Promise<string> {
+  return (await workspaceRequest('/user/workspaces', 'POST', { name, additional: true })).workspaceId;
+}
+
+export async function renameWorkspace(workspaceId: string, name: string): Promise<void> {
+  await workspaceRequest(`/workspace/${workspaceId}`, 'PUT', { name });
+}
+
+export async function deleteWorkspace(workspaceId: string): Promise<void> {
+  await workspaceRequest(`/workspace/${workspaceId}`, 'DELETE');
+}
+
+export async function leaveWorkspace(workspaceId: string): Promise<void> {
+  await workspaceRequest(`/workspace/${workspaceId}/leave`, 'POST');
+}
+
+/** The open workspace refused us: refresh the list, which opens another one if access is gone. */
+function recheckWorkspaceAccess(): void {
+  getUserWorkspaces().catch((error) => logger.debug('Workspace access check failed:', error));
+}
+
 export async function getUserWorkspaces() {
   try {
     const response = await fetchWithAuthRetry(`${API_BASE}/user/workspaces`, {
@@ -196,7 +230,7 @@ export async function getUserWorkspaces() {
       throw new Error('Invalid workspace response format - expected array of workspaces');
     }
 
-    return data;
+    return { ...data, workspaces: applyServerWorkspaces(data.workspaces, data.userId) };
   } catch (error) {
     logger.error('getUserWorkspaces error:', error);
     // Re-throw with better error message if it's not already an Error
@@ -348,11 +382,13 @@ export async function getTasks(
     // Handle 404 - workspace might not exist yet (not necessarily an error)
     if (response.status === 404) {
       logger.debug('Workspace not found (404) - may need to be created:', workspaceId);
+      recheckWorkspaceAccess();
       return { tasks: [] }; // Return empty array, not an error
     }
 
     // Handle 401/403 - authentication/authorization errors
     if (response.status === 401 || response.status === 403) {
+      if (response.status === 403) recheckWorkspaceAccess();
       const error = new Error('Authentication failed. Please sign in again.');
       logger.error('Authentication error:', { status: response.status, workspaceId });
       return { tasks: [], error };

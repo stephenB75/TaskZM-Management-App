@@ -1130,7 +1130,7 @@ app.get("/taskzm-database-function/user/workspaces", async (c) => {
       console.error(`Workspace ${primaryWorkspace} exists but owner key is missing`);
       return c.json({ error: 'Workspace data is incomplete' }, 500);
     }
-    return c.json({ workspaces });
+    return c.json({ workspaces, userId });
   } catch (error) {
     console.error('Error fetching user workspaces:', error);
     const errorMessage = error instanceof Error ? error.message : String(error);

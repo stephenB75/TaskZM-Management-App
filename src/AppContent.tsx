@@ -11,7 +11,6 @@ import { useLoading } from './contexts/LoadingContext';
 import { useTheme } from './contexts/ThemeContext';
 import { useSidebar } from './contexts/SidebarContext';
 import { useNotifications } from './contexts/NotificationContext';
-import { InviteAcceptancePage } from './components/InviteAcceptancePage';
 import { AwardCelebration } from './components/AwardCelebration';
 import { AppHeader } from './components/AppHeader';
 import { AppSidebar } from './components/AppSidebar';
@@ -113,7 +112,7 @@ export default function AppContent() {
   const [scheduledTasks, setScheduledTasks] = useState<SchedulePlan[]>([]);
   const [showUpgradePrompt, setShowUpgradePrompt] = useState(false);
   const [showPricingDialog, setShowPricingDialog] = useState(false);
-  const [upgradeFeature, setUpgradeFeature] = useState<'aiScheduler' | 'taskHours' | 'analytics' | 'taskRollover' | 'pomodoroTimer' | 'teamFeatures' | 'calendarSync' | 'recurringTasks' | 'taskDependencies' | 'taskTemplates'>('aiScheduler');
+  const [upgradeFeature, setUpgradeFeature] = useState<'aiScheduler' | 'taskHours' | 'analytics' | 'taskRollover' | 'pomodoroTimer' | 'teamFeatures' | 'calendarSync' | 'recurringTasks' | 'taskDependencies' | 'taskTemplates' | 'multipleWorkspaces'>('aiScheduler');
   const [runTour, setRunTour] = useState(false);
   const hasInitializedView = useRef(false);
   const [panelWidth, setPanelWidth] = useState(PANEL_WIDTH);
@@ -287,9 +286,9 @@ export default function AppContent() {
   useEffect(() => {
     const handleUpgradePrompt = (event: CustomEvent) => {
       const feature = event.detail?.feature;
-      if (feature && ['recurringTasks', 'taskDependencies', 'taskTemplates', 'calendarSync'].includes(feature)) {
-        if (subscription.tier === 'pro') {
-          console.debug(`[Upgrade Prompt] Skipping upgrade prompt for ${feature} - user already has Pro subscription (${subscription.billingPeriod || 'unknown'} billing)`);
+      if (feature && ['recurringTasks', 'taskDependencies', 'taskTemplates', 'calendarSync', 'multipleWorkspaces'].includes(feature)) {
+        if (hasFeature(feature)) {
+          console.debug(`[Upgrade Prompt] Skipping upgrade prompt for ${feature} - included in the current plan (${subscription.billingPeriod || 'unknown'} billing)`);
           return;
         }
         setUpgradeFeature(feature);
@@ -301,17 +300,7 @@ export default function AppContent() {
     return () => {
       window.removeEventListener('showUpgradePrompt', handleUpgradePrompt as EventListener);
     };
-  }, [setUpgradeFeature, setShowUpgradePrompt, subscription.tier, subscription.billingPeriod]);
-
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
-  
-  useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const token = urlParams.get('token');
-    if (token) {
-      setInviteToken(token);
-    }
-  }, []);
+  }, [setUpgradeFeature, setShowUpgradePrompt, hasFeature, subscription.tier, subscription.billingPeriod]);
 
   useEffect(() => {
     try {
@@ -682,10 +671,6 @@ export default function AppContent() {
       window.removeEventListener(NOTIFICATIONS_SHEET_OPEN_EVENT, openNotifications);
     };
   }, []);
-
-  if (inviteToken) {
-    return <InviteAcceptancePage token={inviteToken} />;
-  }
 
   return (
     <PlannerChatProvider>

@@ -29,7 +29,8 @@ interface UpgradePromptProps {
     | "calendarSync"
     | "recurringTasks"
     | "taskDependencies"
-    | "taskTemplates";
+    | "taskTemplates"
+    | "multipleWorkspaces";
 }
 
 const featureConfig = {
@@ -103,6 +104,18 @@ const featureConfig = {
       "Role-based access control",
       "Assign tasks to team",
       "Team notifications",
+    ],
+  },
+  multipleWorkspaces: {
+    iconName: "briefcase",
+    title: "Multiple Workspaces",
+    description:
+      "Keep separate areas of your life apart, each with its own tasks, folders, settings and people. Included with Pro Yearly.",
+    benefits: [
+      "Separate tasks and folders",
+      "Different people in each workspace",
+      "Roles for admins, members and viewers",
+      "Switch from the menu",
     ],
   },
   calendarSync: {

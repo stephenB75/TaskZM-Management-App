@@ -1,6 +1,7 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AuthScreen } from './components/AuthScreen';
+import { InviteAcceptancePage } from './components/InviteAcceptancePage';
 import { lazyWithRetry } from './lib/lazy-with-retry';
 import { SPLASH_SCREEN_TEXT, REACT_LOADING_SCREEN, APP_TEXT_FALLBACK_COLOR, LOADING_SCREEN_GRADIENT_CLASS } from './lib/layout-constants';
 import logoImageBlack from './assets/Taskzm_Logo_BLK-removebg.png';
@@ -78,6 +79,12 @@ function LoadingFallback() {
  */
 function AuthenticatedGate() {
   const { user, isLoading } = useAuth();
+  const [inviteToken] = useState(() => new URLSearchParams(window.location.search).get('token'));
+
+  // Invited people may not have an account yet, so invitations open before sign-in.
+  if (inviteToken) {
+    return <InviteAcceptancePage token={inviteToken} />;
+  }
 
   if (isLoading) {
     return <LoadingFallback />;
