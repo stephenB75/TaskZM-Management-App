@@ -737,7 +737,7 @@ export default function AppContent() {
                     {(showDualPane || currentView === 'today') && (
                       <PlannerTimeline onPlanWithAi={() => setCurrentView('ai')} />
                     )}
-                    {(showDualPane || currentView === 'dashboard') && <PlannerCalendar />}
+                    {(showDualPane || currentView === 'dashboard') && <PlannerCalendar besideTimeline={showDualPane} />}
                   </div>
                 )}
                 {currentView === 'ai' && <PlannerChat />}

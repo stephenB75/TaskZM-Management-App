@@ -477,6 +477,7 @@ html[data-keyboard-open="true"] {
 }
 
 .taskzm-sidebar-sheet {
+  width: calc(16rem + env(safe-area-inset-left, 0px)) !important;
   top: 0 !important;
   bottom: 0 !important;
   height: 100dvh !important;
@@ -1076,7 +1077,7 @@ html[data-keyboard-open="true"] .native-hide-with-keyboard {
 @media (min-width: 640px) {
   [data-slot="sheet-content"].taskzm-ai-sheet {
     max-height: 85dvh;
-    padding: 1.25rem !important;
+    padding: 1.25rem max(1.25rem, env(safe-area-inset-right, 0px)) 1.25rem max(1.25rem, env(safe-area-inset-left, 0px)) !important;
   }
 }
 
