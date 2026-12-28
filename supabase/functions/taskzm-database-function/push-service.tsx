@@ -8,6 +8,7 @@
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as kv from "./kv_store.tsx";
+import { listUserWorkspaces } from './workspace-access.ts';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
@@ -77,6 +78,7 @@ interface PushTask {
   scheduledDate?: string | null;
   dueDate?: string | null;
   recurrence?: { type?: string } | null;
+  assignedTo?: string[];
 }
 
 export interface PushMessage {
@@ -462,15 +464,20 @@ function alertsForTask(task: PushTask, prefs: PushPreferences, timeZone: string,
   return alerts;
 }
 
+/** Tasks in the user's own workspace, plus those assigned to them in workspaces they share. */
 async function loadUserTasks(userId: string): Promise<PushTask[]> {
-  const workspaceId = await kv.get(`user_${userId}_workspace`);
-  if (!workspaceId) return [];
-  const prefix = `workspace_${workspaceId}_task_`;
-  const rows = await kv.getByPrefix(prefix);
-  return rows
-    .filter((row) => row?.key?.startsWith(prefix) && row.key.length > prefix.length)
-    .map((row) => row.value as PushTask)
-    .filter((task) => task && typeof task === 'object' && typeof task.id === 'string');
+  const primaryId = await kv.get(`user_${userId}_workspace`);
+  if (!primaryId) return [];
+  const workspaces = await listUserWorkspaces(userId, String(primaryId));
+  const perWorkspace = await Promise.all(workspaces.map(async ({ id, isPrimary }) => {
+    const prefix = `workspace_${id}_task_`;
+    const rows = await kv.getByPrefix(prefix);
+    return rows
+      .map((row) => row.value as PushTask)
+      .filter((task) => task && typeof task === 'object' && typeof task.id === 'string')
+      .filter((task) => isPrimary || task.assignedTo?.includes(userId));
+  }));
+  return perWorkspace.flat();
 }
 
 // ---------------------------------------------------------------------------

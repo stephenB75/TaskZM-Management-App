@@ -6,6 +6,7 @@
  */
 
 import * as kv from './kv_store.tsx';
+import { deleteWorkspace, removeWorkspaceMember } from './workspace-access.ts';
 
 /**
  * Get all demo user IDs from the KV store
@@ -23,47 +24,6 @@ export async function getAllDemoUserIds(): Promise<string[]> {
   }
 
   return demoUserIds;
-}
-
-/** KV lists are stored as JSON strings, but older rows hold plain arrays. */
-function parseIdList(value: unknown): string[] {
-  try {
-    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Take a user off a member list stored as JSON. */
-async function removeFromIdList(key: string, userId: string): Promise<void> {
-  const ids = parseIdList(await kv.get(key));
-  if (ids.includes(userId)) {
-    await kv.set(key, JSON.stringify(ids.filter((id) => id !== userId)));
-  }
-}
-
-/** Delete a workspace the user owns, with its teams and pending invitations. */
-async function deleteOwnedWorkspace(workspaceId: string): Promise<number> {
-  for (const teamId of parseIdList(await kv.get(`workspace_${workspaceId}_teams`))) {
-    await kv.mdel([`team_${teamId}`, `team_${teamId}_members`]);
-  }
-  for (const token of parseIdList(await kv.get(`workspace_${workspaceId}_invitations`))) {
-    await kv.del(`invitation_${token}`);
-  }
-  return await kv.delByPrefix(`workspace_${workspaceId}_`);
-}
-
-/** Remove the user from a workspace someone else owns, leaving that workspace intact. */
-async function leaveWorkspace(workspaceId: string, userId: string): Promise<void> {
-  for (const teamId of parseIdList(await kv.get(`workspace_${workspaceId}_teams`))) {
-    await removeFromIdList(`team_${teamId}_members`, userId);
-  }
-  await removeFromIdList(`workspace_${workspaceId}_members`, userId);
-  await kv.mdel([
-    `workspace_${workspaceId}_member_${userId}`,
-    `workspace_${workspaceId}_member_${userId}_role`,
-  ]);
 }
 
 /**
@@ -100,9 +60,9 @@ export async function deleteUserData(userId: string): Promise<{
       // Without an owner record, only the user's own workspace is safe to delete.
       const isOwned = owner ? String(owner) === userId : workspaceId === String(primary);
       if (isOwned) {
-        deleted += await deleteOwnedWorkspace(workspaceId);
+        deleted += await deleteWorkspace(workspaceId);
       } else {
-        await leaveWorkspace(workspaceId, userId);
+        await removeWorkspaceMember(workspaceId, userId);
       }
     }
     return deleted;
