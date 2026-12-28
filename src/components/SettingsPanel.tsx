@@ -22,8 +22,8 @@ import { useAwards } from '../contexts/AwardContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { logger } from '../lib/logger';
 import { PricingDialog } from './PricingDialog';
-import { PrivacyPolicyDialog } from './PrivacyPolicyDialog';
-import { TermsOfServiceDialog } from './TermsOfServiceDialog';
+import { LegalDocumentDialog } from './LegalDocumentDialog';
+import { PRIVACY_POLICY, TERMS_OF_SERVICE } from '../lib/legal-content';
 import { Badge } from './ui/badge';
 import { AppHeader } from './AppHeader';
 import { AvatarSelection } from './AvatarSelection';
@@ -2961,13 +2961,15 @@ export function SettingsPanel({ onStartTour }: SettingsPanelProps) {
       />
 
       {/* Privacy Policy Dialog */}
-      <PrivacyPolicyDialog
+      <LegalDocumentDialog
+        document={PRIVACY_POLICY}
         open={showPrivacyDialog}
         onOpenChange={setShowPrivacyDialog}
       />
 
       {/* Terms of Service Dialog */}
-      <TermsOfServiceDialog
+      <LegalDocumentDialog
+        document={TERMS_OF_SERVICE}
         open={showTermsDialog}
         onOpenChange={setShowTermsDialog}
       />
@@ -3040,6 +3042,9 @@ export function SettingsPanel({ onStartTour }: SettingsPanelProps) {
                 <li>Your calendar connections</li>
                 <li>All other account data</li>
               </ul>
+              {isNativePurchasedSubscriptionStore(subscription.purchaseStore) && (
+                <p className="mt-3 font-medium">{SUBSCRIPTION_UI_TEXT.accountDeletionNotice}</p>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

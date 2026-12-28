@@ -1,6 +1,7 @@
 /**
  * RevenueCat facade — routes to web (Stripe Checkout) or native (App Store / Play Store IAP).
- * On iOS/Android, prefers native IAP when configured; falls back to web billing when needed.
+ * iOS sells through the App Store only (App Review Guideline 3.1.1).
+ * Android prefers native IAP when configured and falls back to web billing when needed.
  */
 
 import { getPlatform } from './platform';
@@ -25,8 +26,18 @@ export type PurchaseResult = {
 
 export type SubscriptionBillingChannel = 'native-store' | 'web';
 
+/** The iOS app must not offer or fall back to card checkout. */
+function isAppStoreOnly(): boolean {
+  const platform = getPlatform();
+  return platform.isNative && platform.isIOS;
+}
+
+function getDefaultBillingChannel(): SubscriptionBillingChannel {
+  return isAppStoreOnly() ? 'native-store' : 'web';
+}
+
 let configured = false;
-let activeBillingChannel: SubscriptionBillingChannel = 'web';
+let activeBillingChannel: SubscriptionBillingChannel = getDefaultBillingChannel();
 
 function hasNativeRevenueCatApiKey(): boolean {
   const platform = getPlatform();
@@ -48,7 +59,7 @@ export function canUseNativeStoreBilling(): boolean {
 }
 
 export function canUseWebBilling(): boolean {
-  return hasWebRevenueCatApiKey();
+  return !isAppStoreOnly() && hasWebRevenueCatApiKey();
 }
 
 export function getSubscriptionBillingChannel(): SubscriptionBillingChannel {
@@ -136,7 +147,7 @@ export async function resetRevenueCat(): Promise<void> {
   const impl = await loadImplForChannel(activeBillingChannel);
   await impl.resetRevenueCat();
   configured = false;
-  activeBillingChannel = 'web';
+  activeBillingChannel = getDefaultBillingChannel();
 }
 
 export async function getOfferings(): Promise<RevenueCatOfferings> {
@@ -166,7 +177,7 @@ export function isNativeStoreBilling(): boolean {
   return activeBillingChannel === 'native-store';
 }
 
-/** True when both native IAP and web checkout are available (native app builds). */
+/** True when both native IAP and web checkout are available (Android builds). */
 export function supportsBillingChannelChoice(): boolean {
   return canUseNativeStoreBilling() && canUseWebBilling();
 }

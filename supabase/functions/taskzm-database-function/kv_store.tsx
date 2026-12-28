@@ -85,3 +85,26 @@ export const getByPrefix = async (prefix: string): Promise<Array<{ key: string; 
   }
   return Array.isArray(data) ? data : [];
 };
+
+/** Escape LIKE wildcards so ids containing "_" or "%" match literally. */
+const escapeLike = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
+
+/** Deletes every key with the prefix in one statement (getByPrefix stops at the API row limit). */
+export const delByPrefix = async (prefix: string): Promise<number> => {
+  const supabase = client()
+  const { count, error } = await supabase.from("kv_store_65e6e67f").delete({ count: "exact" }).like("key", escapeLike(prefix) + "%");
+  if (error) {
+    throw new Error(error.message);
+  }
+  return count ?? 0;
+};
+
+/** Lists keys that start with `prefix` and contain `fragment`. */
+export const findKeys = async (prefix: string, fragment: string): Promise<string[]> => {
+  const supabase = client()
+  const { data, error } = await supabase.from("kv_store_65e6e67f").select("key").like("key", `${escapeLike(prefix)}%${escapeLike(fragment)}%`);
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data?.map((d) => d.key) ?? [];
+};

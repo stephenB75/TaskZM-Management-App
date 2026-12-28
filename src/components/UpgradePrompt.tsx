@@ -109,10 +109,10 @@ const featureConfig = {
     iconName: "calendar",
     title: "Calendar Sync",
     description:
-      "Sync your tasks with Google, Outlook (Coming Soon), and Apple Calendar for a unified view of your schedule.",
+      "Sync your tasks with Google, Outlook, and Apple Calendar for a unified view of your schedule.",
     benefits: [
       "Google Calendar sync",
-      "Outlook Calendar sync (Coming Soon)",
+      "Outlook Calendar sync",
       "Apple Calendar sync",
       "Automatic bidirectional sync",
     ],

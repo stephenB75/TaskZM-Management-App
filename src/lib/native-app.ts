@@ -9,7 +9,6 @@ import { logger } from './logger';
 import {
   MOBILE_DEEP_LINK_PREFIX,
   MOBILE_DEEP_LINK_PATHS,
-  MOBILE_USE_CLOUD_WEB_APP,
   MOBILE_STORAGE_KEYS,
   MOBILE_UNIVERSAL_LINK_HOST,
 } from './mobile-constants';
@@ -155,11 +154,9 @@ export function initNativeAppHandlers(): void {
           return;
         }
 
-        // No new Railway deploy — refresh calendar event cache (visibility API often
-        // does not fire on native resume; keeps imports in sync with notifications).
-        if (MOBILE_USE_CLOUD_WEB_APP) {
-          clearCalendarEventsCache();
-        }
+        // Refresh the calendar event cache: the visibility API often does not fire on
+        // native resume, and this keeps imports in sync with notifications.
+        clearCalendarEventsCache();
       } catch (error) {
         logger.warn('[Native] Foreground release/calendar refresh failed', error);
       }

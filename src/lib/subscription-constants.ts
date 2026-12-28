@@ -249,7 +249,13 @@ export const SUBSCRIPTION_UI_TEXT = {
     proFeature: "Pro Feature",
     proFeaturePrice: (price: string) => `${price}/month`,
   },
+  autoRenewNotice:
+    'Subscriptions renew automatically at the price shown until you cancel. Cancel any time in Settings.',
+  accountDeletionNotice:
+    'Deleting your account does not cancel a subscription bought through the App Store or Google Play. Cancel it in your device subscription settings first.',
   native: {
+    autoRenewNotice:
+      'Payment is charged to your store account when you confirm. Subscriptions renew automatically at the price shown unless cancelled at least 24 hours before the current period ends. Manage or cancel in your store account settings.',
     billingNotice:
       'Payment is processed securely through the App Store or Google Play. Manage or cancel your subscription in your device settings.',
     webBillingNotice:

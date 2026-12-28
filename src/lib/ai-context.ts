@@ -11,7 +11,7 @@
  * - Components build on each other's work
  */
 
-import { detectDomain, type Domain, getDomainTerminology, getDomainTerminologyAsync, getBatchSharedTerminologyAsync, DOMAIN_TERMINOLOGIES } from './domain-terminology';
+import { detectDomain, type Domain, getDomainTerminology, DOMAIN_TERMINOLOGIES } from './domain-terminology';
 import { extractTermsFromTaskNameWithBrowserAI, validateAndEnhanceTermsWithDictionary, extractEnhancedTermsFromUserInputSync, saveNovelUserInputTermsToLibrary } from './description-generator';
 import { DESCRIPTION_GENERATION_CONFIG, DOMAIN_DETECTION_THRESHOLDS, LOGGING_CONFIG } from './ai-config';
 import { buildUserKeywordContext } from './user-keyword-context';
@@ -104,7 +104,7 @@ export async function createAIContext(
   }
 
   // STEP 1: Detect domain once (shared across all components) with error handling
-  // When useAsyncTerminology is true, fetch merged (base + shared + user) terminology for all domains first, then run domain detection so the analyzer uses local and shared terminology
+  // When useAsyncTerminology is true, merge base and on-device learned terminology for all domains before running domain detection
   let domain: Domain = DEFAULT_TASK_DOMAIN;
   let domainDetection: { domain: Domain; confidence: number; keywords: string[]; matchedTerms: { business: number; home: number; personal: number; world: number } } = {
     domain: DEFAULT_TASK_DOMAIN,
@@ -112,28 +112,27 @@ export async function createAIContext(
     keywords: [],
     matchedTerms: DOMAIN_DETECTION_THRESHOLDS.DEFAULT_MATCHED_TERMS,
   };
-  let domainTerms: Awaited<ReturnType<typeof getDomainTerminologyAsync>>;
+  let domainTerms: ReturnType<typeof getDomainTerminology>;
 
   if (useAsyncTerminology) {
     try {
-      const batch = await getBatchSharedTerminologyAsync();
       const terminologyByDomain: Record<Domain, ReturnType<typeof getDomainTerminology>> = {
-        business: batch.business,
-        home: batch.home,
-        personal: batch.personal,
-        world: batch.world,
+        business: getDomainTerminology('business'),
+        home: getDomainTerminology('home'),
+        personal: getDomainTerminology('personal'),
+        world: getDomainTerminology('world'),
         mixed: DOMAIN_TERMINOLOGIES.mixed,
       };
       const detected = detectDomain(title, description, terminologyByDomain);
       domainDetection = detected;
       domain = detected?.domain ?? DEFAULT_TASK_DOMAIN;
-      domainTerms = terminologyByDomain[domain] ?? batch.personal;
+      domainTerms = terminologyByDomain[domain] ?? terminologyByDomain.personal;
     } catch (error) {
       logger.error('Error in createAIContext (async terminology + domain detection), falling back to sync:', error);
       const detected = detectDomain(title, description);
       domainDetection = detected;
       domain = detected?.domain ?? DEFAULT_TASK_DOMAIN;
-      domainTerms = await getDomainTerminologyAsync(domain);
+      domainTerms = getDomainTerminology(domain);
     }
   } else {
     try {
@@ -164,7 +163,7 @@ export async function createAIContext(
       matchedTerms: DOMAIN_DETECTION_THRESHOLDS.DEFAULT_MATCHED_TERMS,
     };
     if (useAsyncTerminology) {
-      domainTerms = await getDomainTerminologyAsync(domain);
+      domainTerms = getDomainTerminology(domain);
     } else {
       domainTerms = getDomainTerminology(domain);
     }

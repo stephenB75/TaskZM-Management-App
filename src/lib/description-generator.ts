@@ -7,7 +7,7 @@
  * Local Terminology acts as a cache/dictionary to enhance extracted terms.
  */
 
-import { detectDomain, type Domain, getDomainTerminology, getDomainTerminologyAsync, saveNewTerminologyToLibrary, DOMAIN_TERMINOLOGIES } from './domain-terminology';
+import { detectDomain, type Domain, getDomainTerminology, saveNewTerminologyToLibrary, DOMAIN_TERMINOLOGIES } from './domain-terminology';
 import { DESCRIPTION_GENERATION_CONFIG, DESCRIPTION_DEDUPLICATION_CONFIG, DESCRIPTION_OPTIONS_CONFIG, DOMAIN_EXCLUSION_TERMS } from './ai-config';
 import { buildUserKeywordContext, identifyUserKeywords } from './user-keyword-context';
 import { logger } from './logger';
@@ -3380,19 +3380,9 @@ export async function generateDescription(
     const domainResult = detectDomain(taskName, isTechnicalTask && hasWrongPersonalTerms ? '' : descriptionForDetection);
     domainRef = domainResult.domain;
 
-    domainTerms = await new Promise<ReturnType<typeof getDomainTerminology>>((resolve) => {
-      setTimeout(async () => {
-        try {
-          const terms = await getDomainTerminologyAsync(domainRef);
-          resolve(terms);
-        } catch (error) {
-          logger.warn('Error fetching domain terminology, using sync version:', error);
-          resolve(getDomainTerminology(domainRef));
-        }
-      }, 0);
-    });
+    domainTerms = getDomainTerminology(domainRef);
 
-    // Use full local and shared terminology library so the correct response is crafted from entire domain terminology
+    // Use full on-device terminology library so the correct response is crafted from entire domain terminology
     terminology = {
       keywords: domainTerms.keywords || [],
       phrases: domainTerms.phrases || [],
