@@ -310,10 +310,58 @@ body {
 :root {
   --viewport-height: 100vh;
   --native-keyboard-height: 0px;
-  /* Top edge of the bottom nav (NAV_BAR_PADDING_TOP + NAV_BAR_HEIGHT + NAV_BAR_SAFE_AREA_BOTTOM). */
-  --dialog-above-nav: calc(0.625rem + 72px + env(safe-area-inset-bottom, 0px) * 1.5);
-  --dialog-sheet-width: 100vw;
+  /* Mobile chrome: header, tab bar, and everything that has to stay clear of them (read through layout-constants.ts). */
+  --mobile-header-height: 73px;
+  --mobile-header-padding-y: 1rem;
+  --nav-bar-row-height: 72px;
+  --nav-bar-padding-top: calc(0.625rem + env(safe-area-inset-bottom, 0px) / 2);
+  --nav-bar-clearance: calc(var(--nav-bar-padding-top) + var(--nav-bar-row-height) + env(safe-area-inset-bottom, 0px));
+  --nav-rail-width: 0px;
+  /* Top edge of the bottom nav. */
+  --dialog-above-nav: var(--nav-bar-clearance);
+  --dialog-sheet-width: calc(100vw - var(--nav-rail-width));
+  --dialog-sheet-max-height: 70dvh;
   --dialog-sheet-slide: 1200ms;
+}
+/* Short screens (iPhone Duo closed: 382x580, 594x368): slimmer header and tab bar. */
+@media (max-width: 1023px) and (max-height: 640px) {
+  :root {
+    --mobile-header-height: 56px;
+    --mobile-header-padding-y: 0.6875rem;
+    --nav-bar-row-height: 60px;
+    --nav-bar-padding-top: 0px;
+  }
+  .taskzm-nav-btn {
+    padding-top: 0 !important;
+  }
+}
+/* Short landscape screens (iPhone Duo closed and open, phones on their side): tabs move to a rail on the
+   trailing side, where iPhone Duo puts its own controls. min-width keeps a portrait phone with its keyboard open out. */
+@media (min-width: 560px) and (max-width: 1023px) and (max-height: 700px) and (orientation: landscape) {
+  :root {
+    --mobile-header-height: 56px;
+    --mobile-header-padding-y: 0.6875rem;
+    --nav-rail-width: calc(76px + env(safe-area-inset-right, 0px));
+    --nav-bar-clearance: env(safe-area-inset-bottom, 0px);
+    --dialog-sheet-max-height: 100dvh;
+  }
+  .taskzm-bottom-nav {
+    top: 0;
+    left: auto;
+    width: var(--nav-rail-width);
+    padding: calc(0.5rem + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) calc(0.5rem + env(safe-area-inset-bottom, 0px)) 0 !important;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+  .taskzm-bottom-nav-tabs {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-rows: minmax(0, 72px);
+    align-content: center;
+    height: 100% !important;
+  }
+  .taskzm-nav-btn {
+    padding-top: 0 !important;
+  }
 }
 /* Nav hides with the keyboard; sheets sit on top of the keyboard instead. */
 html[data-keyboard-open="true"] {
@@ -347,12 +395,12 @@ html[data-keyboard-open="true"] {
   .taskzm-ai-sheet {
     width: var(--dialog-sheet-width) !important;
     max-width: var(--dialog-sheet-width) !important;
-    left: 50% !important;
+    left: calc(var(--dialog-sheet-width) / 2) !important;
     right: auto !important;
     top: auto !important;
     bottom: var(--dialog-above-nav) !important;
     height: auto !important;
-    max-height: min(70dvh, calc(100dvh - var(--dialog-above-nav) - env(safe-area-inset-top, 0px) - 1rem)) !important;
+    max-height: min(var(--dialog-sheet-max-height), calc(100dvh - var(--dialog-above-nav) - env(safe-area-inset-top, 0px) - 1rem)) !important;
     translate: none !important;
     border-radius: 1rem 1rem 0 0 !important;
     transition: bottom 200ms ease-out, max-height 200ms ease-out;
@@ -375,6 +423,7 @@ html[data-keyboard-open="true"] {
   [data-slot="dialog-overlay"],
   [data-slot="alert-dialog-overlay"],
   [data-slot="sheet-overlay"] {
+    right: var(--nav-rail-width);
     bottom: var(--dialog-above-nav);
     z-index: 40 !important;
   }
@@ -979,13 +1028,55 @@ html[data-keyboard-open="true"] .native-hide-with-keyboard {
 .planner-dual-pane > * + * {
   border-left: 1px solid var(--border);
 }
+/* iPhone Duo open in landscape: Safari does not report the fold by default, so put the divider on the
+   center line, where the hinge is, instead of centering it in the space left of the rail. */
+@media (min-width: 900px) and (max-width: 1023px) and (min-height: 560px) and (max-height: 700px) {
+  .planner-dual-pane {
+    grid-template-columns: calc(50vw - env(safe-area-inset-left, 0px)) minmax(0, 1fr);
+  }
+}
 @media (horizontal-viewport-segments: 2) {
   .planner-dual-pane {
-    grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    grid-template-columns: calc(env(viewport-segment-width 0 0) - env(safe-area-inset-left, 0px)) minmax(0, 1fr);
     column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
   }
   .planner-dual-pane > * + * {
     border-left: 0;
+  }
+}
+/* Fold running across the screen (iPhone Duo open in portrait, half closed like a laptop): stack the panes around it. */
+@media (vertical-viewport-segments: 2) {
+  .planner-dual-pane {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows:
+      calc(env(viewport-segment-height 0 0) - var(--mobile-header-height) - env(safe-area-inset-top, 0px))
+      minmax(0, 1fr);
+    row-gap: calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0));
+  }
+  .planner-dual-pane > * + * {
+    border-left: 0;
+  }
+}
+/* Folded: keep centered dialogs on one side of the hinge instead of across it. */
+@media (min-width: 640px) and (horizontal-viewport-segments: 2) {
+  html [data-slot="dialog-content"],
+  html [data-slot="alert-dialog-content"] {
+    left: calc(env(viewport-segment-width 0 0) / 2);
+    max-width: calc(env(viewport-segment-width 0 0) - 2rem);
+  }
+}
+@media (min-width: 640px) and (vertical-viewport-segments: 2) {
+  html [data-slot="dialog-content"],
+  html [data-slot="alert-dialog-content"] {
+    top: calc(env(viewport-segment-height 0 0) / 2);
+    max-height: calc(env(viewport-segment-height 0 0) - 2rem);
+  }
+}
+/* Notifications and other bottom sheets on wider screens: same inner spacing as the phone sheet. */
+@media (min-width: 640px) {
+  [data-slot="sheet-content"].taskzm-ai-sheet {
+    max-height: 85dvh;
+    padding: 1.25rem !important;
   }
 }
 
@@ -2123,4 +2214,44 @@ html[data-keyboard-open="true"] .native-hide-with-keyboard {
 .dark .taskzm-task-dialog {
   --input-background: #262626;
   --input: #525252;
+}
+
+/* Inbox filters: two per row once a phone or foldable is wide enough, so the task list starts higher up. */
+@media (min-width: 560px) and (max-width: 1023px) {
+  .taskzm-inbox-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+}
+
+/* Short screens: tighten the planner so tasks, not headings, fill the space. */
+@media (max-width: 1023px) and (max-height: 480px) {
+  .planner-header {
+    min-height: 48px;
+    padding: 2px 16px;
+  }
+  .planner-daystrip {
+    padding: 4px 10px;
+  }
+  .planner-daystrip button {
+    gap: 2px;
+    height: 52px;
+    padding: 4px 2px;
+  }
+  .planner-upnext {
+    margin-top: 8px;
+    padding: 8px 16px;
+  }
+  .planner-group-label,
+  .planner-agenda-heading {
+    padding-top: 8px;
+  }
+  .planner-composer {
+    margin: 6px 12px;
+    padding: 6px 10px;
+  }
+  .planner-footer {
+    display: none;
+  }
 }

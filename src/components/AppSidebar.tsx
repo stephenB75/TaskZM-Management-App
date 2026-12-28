@@ -12,7 +12,7 @@ import {
 } from "./ui/sheet";
 import { Badge } from "./ui/badge";
 import { cn } from "../lib/utils";
-import { COMPONENT_DIMENSIONS, MOBILE_HOME_SECTION_GAP, NAV_BAR_HEIGHT, NAV_BAR_PADDING_TOP, PLANNER_LAYOUT, SHEET_SAFE_AREA, SIDEBAR_WIDTH, SIDEBAR_Z_INDEX } from "../lib/layout-constants";
+import { COMPONENT_DIMENSIONS, MOBILE_HOME_SECTION_GAP, NAV_BAR_PADDING_TOP, NAV_BAR_ROW_HEIGHT, PLANNER_LAYOUT, SHEET_SAFE_AREA, SIDEBAR_WIDTH, SIDEBAR_Z_INDEX } from "../lib/layout-constants";
 import { useTasks } from "../contexts/TaskContext";
 import { useTeam } from "../contexts/TeamContext";
 import { useSubscription } from "../contexts/SubscriptionContext";
@@ -126,7 +126,7 @@ export function AppSidebar({
       style={{
         padding: MOBILE_HOME_SECTION_GAP,
         paddingTop: `calc(${MOBILE_HOME_SECTION_GAP} + ${SHEET_SAFE_AREA.top})`,
-        paddingBottom: `calc(${MOBILE_HOME_SECTION_GAP} + ${NAV_BAR_PADDING_TOP} + ${NAV_BAR_HEIGHT}px)`,
+        paddingBottom: `calc(${MOBILE_HOME_SECTION_GAP} + ${NAV_BAR_PADDING_TOP} + ${NAV_BAR_ROW_HEIGHT})`,
       }}
     >
       <div className="mb-2 flex shrink-0 flex-col items-center gap-1">
