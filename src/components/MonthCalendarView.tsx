@@ -43,6 +43,8 @@ interface MonthCalendarViewProps {
   date?: Date;
   /** Hide the built-in month header when the parent renders its own. */
   hideHeader?: boolean;
+  /** Open tasks in the parent's dialog instead of the built-in one. */
+  onOpenTask?: (task: Task) => void;
 }
 
 interface DayTasks {
@@ -57,12 +59,14 @@ function DraggableMonthTask({
   task,
   onTaskClick,
   onToggleComplete,
+  mobileMode = false,
 }: {
   task: Task;
   onTaskClick: (task: Task) => void;
   onToggleComplete?: (task: Task) => void;
+  mobileMode?: boolean;
 }) {
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile() || mobileMode;
   const { actualTheme } = useTheme();
   const isDark = actualTheme === "dark";
   const [checkboxSizePx, setCheckboxSizePx] = useState(() => getCheckboxSizePxForWidth(typeof window !== "undefined" ? window.innerWidth : VIEWPORT_BREAKPOINTS.desktop));
@@ -107,7 +111,8 @@ function DraggableMonthTask({
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
+      // Without drag, dnd-kit's attributes would announce the task as disabled.
+      {...(mobileMode ? { role: "button", tabIndex: 0 } : attributes)}
       {...(isMobile ? {} : listeners)} // Only apply drag listeners on desktop
       className={cn(
         "text-xs p-1 rounded-r rounded-l-none border-l-[3px] transition-all relative select-none smooth-drag-transform",
@@ -124,7 +129,8 @@ function DraggableMonthTask({
       }}
     >
       <div className="flex items-start gap-1">
-        <button
+        {/* A finger-sized checkbox leaves no room for the title here, so on phones the whole chip opens the task. */}
+        {!mobileMode && <button
           onClick={handleToggleComplete}
           onPointerDown={(e) => e.stopPropagation()}
           className="flex-shrink-0 hover:opacity-80 transition-opacity mt-0.5 flex items-center justify-center"
@@ -140,7 +146,7 @@ function DraggableMonthTask({
                 : "text-gray-300 hover:text-gray-400",
             )}
           />
-        </button>
+        </button>}
         <div className="flex items-start gap-0.5 flex-1 min-w-0">
           {task.priority === "urgent" && (
             <Icon name="alert-circle" size={ICON_SIZE_XS} className="text-red-600 flex-shrink-0 mt-0.5" />
@@ -225,6 +231,7 @@ function DroppableDay({
   onToggleComplete,
   isExpanded,
   onExpandToggle,
+  mobileMode = false,
 }: {
   dayData: DayTasks;
   dateString: string;
@@ -233,8 +240,9 @@ function DroppableDay({
   onToggleComplete?: (task: Task) => void;
   isExpanded?: boolean;
   onExpandToggle?: () => void;
+  mobileMode?: boolean;
 }) {
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile() || mobileMode;
   const { setNodeRef, isOver } = useDroppable({
     id: dateString,
     disabled: isMobile, // Disable drop on mobile
@@ -279,6 +287,7 @@ function DroppableDay({
       <Card
         className={cn(
           "h-full w-full p-0.5 md:p-1.5 relative overflow-hidden transition-all hover:shadow-md flex flex-col",
+          mobileMode && "gap-0.5",
           dayData.isToday &&
             "ring-2 ring-primary bg-gradient-to-br from-primary/10 via-primary/5 to-transparent shadow-lg",
           !dayData.isCurrentMonth && "opacity-50 bg-muted/30",
@@ -339,6 +348,7 @@ function DroppableDay({
                     task={item.data}
                     onTaskClick={onTaskClick}
                     onToggleComplete={onToggleComplete}
+                    mobileMode={mobileMode}
                   />
                 );
               }
@@ -350,7 +360,10 @@ function DroppableDay({
                   e.stopPropagation();
                   onExpandToggle();
                 }}
-                className="text-[9px] text-center text-primary hover:text-primary/80 hover:underline dark:text-primary-foreground dark:hover:text-primary-foreground/90 py-0.5 flex-shrink-0 w-full transition-colors cursor-pointer"
+                className={cn(
+                  "text-center text-primary hover:text-primary/80 hover:underline dark:text-primary-foreground dark:hover:text-primary-foreground/90 flex-shrink-0 w-full transition-colors cursor-pointer",
+                  mobileMode ? "text-[11px] font-semibold py-2" : "text-[9px] py-0.5",
+                )}
               >
                 +{remainingCount} more
               </button>
@@ -366,6 +379,7 @@ export function MonthCalendarView({
   mobileMode = false,
   date,
   hideHeader = false,
+  onOpenTask,
 }: MonthCalendarViewProps) {
   const { tasks, updateTask } = useTasks();
   const { activeId } = useDragDrop();
@@ -484,6 +498,11 @@ export function MonthCalendarView({
       return;
     }
     
+    if (onOpenTask) {
+      onOpenTask(safeTask);
+      return;
+    }
+
     // Defer state updates to next frame to avoid blocking click handler
     requestAnimationFrame(() => {
       setSelectedTask(safeTask);
@@ -645,7 +664,7 @@ export function MonthCalendarView({
     : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   return (
-    <div className={cn("flex flex-col", mobileMode ? "flex-1 min-h-0" : "h-full", MAIN_BG_GRADIENT_CLASS)} data-month-calendar="true" data-tour="month-calendar-view">
+    <div className={cn("flex flex-col", mobileMode ? "min-h-full" : "h-full", MAIN_BG_GRADIENT_CLASS)} data-month-calendar="true" data-tour="month-calendar-view">
       {/* Calendar Header - dark mode: solid dark bar with light text/icons for visibility */}
       {!hideHeader && (
       <motion.div
@@ -693,9 +712,9 @@ export function MonthCalendarView({
       )}
 
       {/* Calendar Grid */}
-      <div className={cn("flex-1 px-1 py-2 md:p-3", !mobileMode && "overflow-hidden")}>
-        <div className={cn("w-full flex flex-col", mobileMode ? "min-h-0" : "h-full")}>
-          <div className="flex flex-col h-full">
+      <div className={cn("flex-1 px-1 py-2 md:p-3", mobileMode ? "flex flex-col" : "overflow-hidden")}>
+        <div className={cn("w-full flex flex-col", mobileMode ? "flex-1" : "h-full")}>
+          <div className={cn("flex flex-col", mobileMode ? "flex-1" : "h-full")}>
             {/* Week day headers */}
             <div className="grid grid-cols-7 gap-0 md:gap-2 mb-1 md:mb-2 flex-shrink-0 w-full">
               {weekDays.map((day) => (
@@ -709,22 +728,18 @@ export function MonthCalendarView({
             </div>
 
             {/* Calendar days */}
-            <div className="flex-1 min-h-0">
+            <div className={cn("flex-1", mobileMode ? "flex flex-col" : "min-h-0")}>
               {/* On mobile, rely on parent scroll container - no ScrollArea */}
               {mobileMode ? (
                 <div 
                   ref={calendarGridRef}
-                  className={cn(
-                    "grid grid-cols-7 gap-0 md:gap-1.5 w-full"
-                  )}
+                  className="planner-month-grid"
                   style={{
                     paddingBottom: MOBILE_PADDING_BOTTOM, // Small visual spacing - nav bar clearance handled by spacer in App.tsx
                   }}
                 >
               {calendarDays.map((dayData, index) => {
-                const dateString = dayData.date
-                  .toISOString()
-                  .split("T")[0];
+                const dateString = getDateString(dayData.date);
                 return (
                   <motion.div
                     key={`${dayData.date.toISOString()}-${index}`}
@@ -732,9 +747,10 @@ export function MonthCalendarView({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ delay: index * 0.01 }}
-                    className="min-h-[90px] md:min-h-[100px] w-full aspect-square md:aspect-auto"
+                    className="min-w-0"
                   >
                     <DroppableDay
+                      mobileMode
                       dayData={dayData}
                       dateString={dateString}
                       calendarEvents={calendarEventsByDate[dateString] || []}
@@ -767,9 +783,7 @@ export function MonthCalendarView({
                   style={{ paddingBottom: PANEL_PADDING_BOTTOM }}
                 >
               {calendarDays.map((dayData, index) => {
-                const dateString = dayData.date
-                  .toISOString()
-                  .split("T")[0];
+                const dateString = getDateString(dayData.date);
                 return (
                   <motion.div
                     key={`${dayData.date.toISOString()}-${index}`}
@@ -808,23 +822,6 @@ export function MonthCalendarView({
           </div>
         </div>
       </div>
-
-      {/* Mobile-specific info panel */}
-      {mobileMode && (
-        <motion.div
-          className="flex-shrink-0 p-3 border-t border-primary/10 bg-white/70 dark:bg-gray-800/95 dark:border-gray-700 dark:text-gray-200 backdrop-blur-md"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <div className="flex items-center justify-between text-xs text-muted-foreground dark:text-gray-300">
-            <span>Drag tasks between days</span>
-            <Badge variant="outline" className="text-xs">
-              {Array.isArray(tasks) ? tasks.filter((t) => t?.scheduledDate).length : 0}{" "}
-              scheduled
-            </Badge>
-          </div>
-        </motion.div>
-      )}
 
       <TaskDialog
         open={dialogOpen}

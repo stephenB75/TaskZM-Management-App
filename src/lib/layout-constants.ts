@@ -260,6 +260,13 @@ export const FOLDABLE_LAYOUT = {
   twoSegmentQuery: '(horizontal-viewport-segments: 2)',
 } as const;
 
+/**
+ * Screens held sideways where the tabs sit in a rail on the trailing side. There, Calendar opens the month and
+ * Timeline shows the timeline beside the week. Same query as the rail block under "Mobile chrome" in globals.css.
+ */
+export const SIDE_TABS_QUERY =
+  '(min-width: 560px) and (max-width: 1023px) and (max-height: 700px) and (orientation: landscape)';
+
 /** Checkbox and mark-as-complete button: minimum tap target (px). Mobile and tablet use MIN_TOUCH_TARGET_PX. */
 export const CHECKBOX_AND_MARK_COMPLETE_SIZE_PX = {
   mobile: MIN_TOUCH_TARGET_PX,

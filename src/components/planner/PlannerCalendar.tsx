@@ -475,7 +475,7 @@ function DesktopWeek({ anchor, onOpenTask }: { anchor: Date; onOpenTask: (task: 
 
 export function PlannerCalendar({
   className,
-  mode: requestedMode = 'week',
+  mode = 'week',
   besideTimeline = false,
 }: {
   className?: string;
@@ -487,13 +487,16 @@ export function PlannerCalendar({
   const { now, dayKey } = useUpNext(tasks);
   const isMobile = useMobileLayout();
   const editor = useSheetItem<Task>();
-  const mode: CalendarMode = isMobile ? 'week' : requestedMode;
   const homeKey = besideTimeline ? getDateString(addDays(new Date(`${dayKey}T00:00:00`), 1)) : getDateString(now);
   const homeDay = useMemo(() => new Date(`${homeKey}T00:00:00`), [homeKey]);
   // Null until the user browses, so the calendar keeps following its home day.
   const [browsedAnchor, setBrowsedAnchor] = useState<Date | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
-  const anchor = browsedAnchor ?? homeDay;
+  // On phones the month is a separate screen, so browsing it must not move the week beside the timeline.
+  const [browsedMonth, setBrowsedMonth] = useState<Date | null>(null);
+  const ownMonth = isMobile && mode === 'month';
+  const anchor = (ownMonth ? browsedMonth : null) ?? browsedAnchor ?? homeDay;
+  const browseTo = ownMonth ? setBrowsedMonth : setBrowsedAnchor;
 
   // When the timeline moves to another day the calendar moves with it. Folding the device is not a move, so a picked day stays.
   const followed = useRef({ besideTimeline, homeKey });
@@ -512,12 +515,12 @@ export function PlannerCalendar({
   };
 
   return (
-    <section className={`planner-panel ${className ?? ''}`} aria-label={TEXT.week} id="home-week" data-tour="week-board">
+    <section className={`planner-panel ${className ?? ''}`} aria-label={mode === 'month' ? TEXT.month : TEXT.week} id="home-week" data-tour="week-board">
       <CalendarHeader
         mode={mode}
         anchor={anchor}
         onShift={(direction) =>
-          setBrowsedAnchor(
+          browseTo(
             mode === 'month'
               ? new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1)
               : addDays(anchor, direction * DAYS_IN_WEEK),
@@ -525,13 +528,19 @@ export function PlannerCalendar({
         }
         onToday={() => {
           const today = new Date();
-          setBrowsedAnchor(today);
-          setPickedKey(getDateString(today));
+          browseTo(today);
+          if (!ownMonth) setPickedKey(getDateString(today));
         }}
       />
       {mode === 'month' ? (
         <div className="planner-scroll">
-          <MonthCalendarView mobileMode={isMobile} date={anchor} hideHeader />
+          <MonthCalendarView
+            mobileMode={isMobile}
+            date={anchor}
+            hideHeader
+            // Held here so an open task survives turning the phone, which swaps the month for the week.
+            onOpenTask={isMobile ? editor.show : undefined}
+          />
         </div>
       ) : isMobile ? (
         <MobileWeek
