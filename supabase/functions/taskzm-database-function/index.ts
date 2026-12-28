@@ -3959,6 +3959,8 @@ function normalizeRevenueCatSubscriptionStore(raw: string | null | undefined): s
   return lower;
 }
 
+const ADMIN_GRANT_STORE = 'admin_granted';
+
 const REVENUECAT_CONFIG = {
   apiBase: 'https://api.revenuecat.com/v1',
   proEntitlementId: 'pro',
@@ -3995,9 +3997,18 @@ async function writeSubscriptionRecord(userId: string, record: StoredSubscriptio
   await kv.set(`user:${userId}:subscription_expires_at`, record.endDate ?? '');
 }
 
+/** Pro given by an admin rather than bought. Only the server writes this store value. */
+async function hasActiveAdminGrant(userId: string): Promise<boolean> {
+  const [store, subscription] = await Promise.all([
+    kv.get(`user:${userId}:subscription_store`),
+    readStoredSubscription(userId),
+  ]);
+  return store === ADMIN_GRANT_STORE && subscription.tier === 'pro';
+}
+
 /**
  * Pull the customer's entitlement state from RevenueCat (source of truth) and store it.
- * Users without a RevenueCat entitlement keep non-store grants (admin/manual) untouched.
+ * Users without an active RevenueCat entitlement keep non-store grants (admin/manual) untouched.
  */
 async function syncSubscriptionFromRevenueCat(
   userId: string
@@ -4052,6 +4063,10 @@ async function syncSubscriptionFromRevenueCat(
   const endDate: string | null = entitlement.expires_date ?? null;
   const graceEnd: string | null = entitlement.grace_period_expires_date ?? null;
   const isActive = !isPastDate(endDate) || (graceEnd !== null && !isPastDate(graceEnd));
+  // An old store purchase that has run out must not cancel access an admin granted since.
+  if (!isActive && (await hasActiveAdminGrant(userId))) {
+    return { synced: true, subscription: null };
+  }
   const willCancel = Boolean(storeSubscription?.unsubscribe_detected_at);
 
   const record: StoredSubscription = {
@@ -4308,6 +4323,10 @@ app.post("/taskzm-database-function/revenuecat-webhook", async (c) => {
       cancelAtPeriodEnd = true;
     }
     const tier = hasProEntitlement && status !== 'expired' && status !== 'inactive' ? 'pro' : 'free';
+
+    if (tier === 'free' && (await hasActiveAdminGrant(userId))) {
+      return c.json({ success: true, event: eventType, synced: 0 });
+    }
 
     // Determine subscription store (normalize RevenueCat APP_STORE / PLAY_STORE / STRIPE values)
     const store = normalizeRevenueCatSubscriptionStore(eventData.store || event.store || 'revenuecat');
@@ -4638,7 +4657,7 @@ app.post("/taskzm-database-function/admin/set-user-access", async (c) => {
         // Set subscription status
         await kv.set(`user:${userId}:subscription_status`, 'active');
         await kv.set(`user:${userId}:subscription_start`, new Date().toISOString());
-        await kv.set(`user:${userId}:subscription_store`, 'admin_granted');
+        await kv.set(`user:${userId}:subscription_store`, ADMIN_GRANT_STORE);
         
         // Also set in the main subscription object format
         const subscription = {
