@@ -14,7 +14,10 @@ import {
   HEADER_HEIGHT, 
   getMainHeaderLeft, 
   HEADER_PADDING_X_MOBILE,
-  HEADER_PADDING_Y_MOBILE,
+  MOBILE_HEADER_HEIGHT,
+  MOBILE_HEADER_PADDING_Y,
+  MOBILE_CONTENT_INSET_LEFT,
+  MOBILE_CONTENT_INSET_RIGHT,
   HEADER_PADDING_X_DESKTOP,
   HEADER_PADDING_Y_DESKTOP,
   HEADER_CONTENT_PADDING_LEFT_MOBILE,
@@ -181,16 +184,16 @@ export function AppHeader({
           margin: 0, // Ensure no margin creates gap above
           zIndex: HEADER_Z_INDEX,
           ...headerSurfaceStyle,
-          paddingLeft: '0', // No left padding - header extends to left browser edge
-          paddingRight: HEADER_PADDING_X_MOBILE, // Keep original right padding
+          paddingLeft: MOBILE_CONTENT_INSET_LEFT, // Header reaches the left edge; content stays clear of the safe area
+          paddingRight: `calc(${HEADER_PADDING_X_MOBILE} + ${MOBILE_CONTENT_INSET_RIGHT})`, // Clears the safe area and the side rail
           // Add safe area inset to top padding to account for notched devices
           // Header extends into safe area, content is pushed down below notch
-          paddingTop: `calc(${HEADER_PADDING_Y_MOBILE} + env(safe-area-inset-top, 0px))`,
-          paddingBottom: HEADER_PADDING_Y_MOBILE,
+          paddingTop: `calc(${MOBILE_HEADER_PADDING_Y} + env(safe-area-inset-top, 0px))`,
+          paddingBottom: MOBILE_HEADER_PADDING_Y,
           // Height includes safe area inset at top so header fills entire space including safe area
-          minHeight: `calc(${HEADER_HEIGHT}px + env(safe-area-inset-top, 0px))`,
-          height: `calc(${HEADER_HEIGHT}px + env(safe-area-inset-top, 0px))`,
-          maxHeight: `calc(${HEADER_HEIGHT}px + env(safe-area-inset-top, 0px))`, // Prevent header from growing beyond set height
+          minHeight: `calc(${MOBILE_HEADER_HEIGHT} + env(safe-area-inset-top, 0px))`,
+          height: `calc(${MOBILE_HEADER_HEIGHT} + env(safe-area-inset-top, 0px))`,
+          maxHeight: `calc(${MOBILE_HEADER_HEIGHT} + env(safe-area-inset-top, 0px))`, // Prevent header from growing beyond set height
           boxSizing: 'border-box', // Include border in height calculation
           overflow: 'hidden', // Prevent content overflow
           transition: 'none', // Disable transitions for instant theme updates

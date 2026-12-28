@@ -3,7 +3,7 @@ import React, { useState, useMemo, useCallback } from "react";
 import { Icon } from "./Icon";
 import { ICON_SIZE_XL } from "../lib/layout-constants";
 import { AppHeader } from "./AppHeader";
-import { HEADER_MOBILE_SAFE_AREA_SPACER, NAV_BAR_BOTTOM_PADDING_MOBILE, VIEWPORT_BREAKPOINTS, MOBILE_PADDING_BOTTOM } from "../lib/layout-constants";
+import { HEADER_MOBILE_SAFE_AREA_SPACER, NAV_BAR_BOTTOM_PADDING_MOBILE, MOBILE_PADDING_BOTTOM } from "../lib/layout-constants";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -26,6 +26,8 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { ScrollArea } from "./ui/scroll-area";
+import { useIsMobile } from "./ui/use-mobile";
+import { useMobileLayout } from "../hooks/useMobileLayout";
 import {
   Tooltip,
   TooltipContent,
@@ -72,6 +74,8 @@ interface FoldersPanelProps {
 }
 
 export function FoldersPanel({ onFolderSelect }: FoldersPanelProps) {
+  const isMobile = useIsMobile();
+  const shouldUseMobileLayout = useMobileLayout();
   const {
     folders,
     addFolder,
@@ -267,7 +271,7 @@ export function FoldersPanel({ onFolderSelect }: FoldersPanelProps) {
 
   return (
     <div
-      className={cn("flex flex-col bg-white dark:bg-gray-950", typeof window !== 'undefined' && window.innerWidth < VIEWPORT_BREAKPOINTS.mobile ? 'min-h-full' : 'h-full')}
+      className={cn("flex flex-col bg-white dark:bg-gray-950", isMobile ? 'min-h-full' : 'h-full')}
     >
       {/* Header */}
       <AppHeader
@@ -364,7 +368,7 @@ export function FoldersPanel({ onFolderSelect }: FoldersPanelProps) {
       {/* Folders List */}
       {/* On mobile, rely on parent scroll container in App.tsx - no ScrollArea */}
       <div className="flex-1 min-h-0">
-        {typeof window !== 'undefined' && window.innerWidth >= VIEWPORT_BREAKPOINTS.mobile ? (
+        {!isMobile ? (
         <ScrollArea className="h-full">
         <div 
           className="pb-safe md:pb-4" 
@@ -384,7 +388,7 @@ export function FoldersPanel({ onFolderSelect }: FoldersPanelProps) {
               style={{ 
                 padding: PANEL_PADDING,
                 paddingTop: FOLDER_PANEL_CONTENT_PADDING_TOP,
-                paddingBottom: typeof window !== 'undefined' && window.innerWidth < VIEWPORT_BREAKPOINTS.tablet ? MOBILE_PADDING_BOTTOM : undefined,
+                paddingBottom: shouldUseMobileLayout ? MOBILE_PADDING_BOTTOM : undefined,
               }}
             >
               {renderFolderList()}

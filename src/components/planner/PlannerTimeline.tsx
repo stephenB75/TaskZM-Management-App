@@ -9,13 +9,13 @@ import taskzmLogoBlack from '../../assets/taskzm-wordmark-black.png';
 import taskzmLogoGray from '../../assets/taskzm-wordmark-gray.png';
 import { usePlannerChat } from '../../contexts/PlannerChatContext';
 import { useSheetItem } from '../../hooks/useSheetItem';
+import { useUpNext } from '../../hooks/useUpNext';
 import { isUnfinishedTask, tasksToPlace } from '../../lib/home-task-groups';
 import { DAY_RESET_OPEN_EVENT, PLANNER_UI_TEXT } from '../../lib/navigation-constants';
 import { formatPlannedWhen, startOfPlannerWeek } from '../../lib/planner-chat';
 import {
   DAYS_IN_WEEK,
   MILLISECONDS_PER_DAY,
-  MILLISECONDS_PER_MINUTE,
   PLANNER_TIMELINE_GROUP_LIMIT,
   PLANNER_TIMELINE_WEEKS_AHEAD,
 } from '../../lib/business-constants';
@@ -41,21 +41,6 @@ function weekLabel(index: number): string {
 
 function scheduledAt(task: Task): number {
   return task.scheduledDate ? new Date(task.scheduledDate).getTime() : Number.NaN;
-}
-
-/** The task happening now, or the next one to start. */
-function findUpNext(tasks: Task[], now: Date): Task | null {
-  const nowMs = now.getTime();
-  return (
-    tasks
-      .filter((task) => task.status !== 'done' && task.scheduledDate)
-      .filter((task) => {
-        const start = scheduledAt(task);
-        const end = start + (task.estimatedTime ?? 0) * MILLISECONDS_PER_MINUTE;
-        return end >= nowMs;
-      })
-      .sort((a, b) => scheduledAt(a) - scheduledAt(b))[0] ?? null
-  );
 }
 
 function groupByWeek(tasks: Task[], now: Date): TimelineGroup[] {
@@ -98,9 +83,7 @@ export function PlannerTimeline({
   const { tasks } = useTasks();
   const { scheduleInbox, busy } = usePlannerChat();
   const editor = useSheetItem<Task>();
-  const now = useMemo(() => new Date(), [tasks]);
-
-  const upNext = useMemo(() => findUpNext(tasks, now), [tasks, now]);
+  const { now, upNext } = useUpNext(tasks);
   const overdue = useMemo(
     () => tasks.filter((task) => task.id !== upNext?.id && isUnfinishedTask(task, now)),
     [tasks, now, upNext],

@@ -50,7 +50,7 @@ import { AI_PANEL_UI_TEXT, NAVIGATION_UI_TEXT, PLANNER_COMPOSER_FOCUS_EVENT } fr
 import { clearCalendarEventsCache } from './lib/calendar-events-cache';
 import { MOBILE_DEEP_LINK_PATHS } from './lib/mobile-constants';
 import { getTodayAgendaBadgeCount } from './lib/notification-task-filters';
-import { PANEL_WIDTH, PANEL_WIDTH_TABLET, PANEL_WIDTH_SMALL_MONITOR, SIDEBAR_WIDTH, HEADER_LOGO_HEIGHT, NAV_BAR_SCROLL_PADDING_MOBILE, HEADER_ANIMATION_DAMPING, HEADER_ANIMATION_STIFFNESS, VIEWPORT_BREAKPOINTS, getPanelWidth, MOBILE_SCROLL_CONTAINER_PADDING_TOP, MOBILE_SCROLL_CONTAINER_MIN_HEIGHT, SPLASH_SCREEN_TEXT, REACT_LOADING_SCREEN, APP_TEXT_FALLBACK_COLOR, HEADER_Z_INDEX, LOADING_SCREEN_GRADIENT_CLASS, APP_CANVAS_CLASS, DESKTOP_SIDE_PANEL_SPRING_ENTER, DESKTOP_SIDE_PANEL_EXIT_SECONDS, DESKTOP_SIDE_PANEL_EXIT_EASE, DESKTOP_SIDE_PANEL_CONTENT_FADE_SECONDS } from './lib/layout-constants';
+import { PANEL_WIDTH, PANEL_WIDTH_TABLET, PANEL_WIDTH_SMALL_MONITOR, SIDEBAR_WIDTH, HEADER_LOGO_HEIGHT, NAV_BAR_SCROLL_PADDING_MOBILE, MOBILE_CONTENT_INSET_LEFT, MOBILE_CONTENT_INSET_RIGHT, HEADER_ANIMATION_DAMPING, HEADER_ANIMATION_STIFFNESS, VIEWPORT_BREAKPOINTS, getPanelWidth, MOBILE_SCROLL_CONTAINER_PADDING_TOP, MOBILE_SCROLL_CONTAINER_MIN_HEIGHT, SPLASH_SCREEN_TEXT, REACT_LOADING_SCREEN, APP_TEXT_FALLBACK_COLOR, HEADER_Z_INDEX, LOADING_SCREEN_GRADIENT_CLASS, APP_CANVAS_CLASS, DESKTOP_SIDE_PANEL_SPRING_ENTER, DESKTOP_SIDE_PANEL_EXIT_SECONDS, DESKTOP_SIDE_PANEL_EXIT_EASE, DESKTOP_SIDE_PANEL_CONTENT_FADE_SECONDS } from './lib/layout-constants';
 import logoImageBlack from './assets/Taskzm_Logo_BLK-removebg.png';
 import logoImageGray from './assets/taskzm-logo-gray.png';
 
@@ -698,7 +698,10 @@ export default function AppContent() {
           unscheduledCount={unscheduledCount}
           upcomingAndDueNowCount={upcomingAndDueNowCount}
         />
-        <main className="flex-1 overflow-hidden relative flex">
+        <main
+          className="flex-1 overflow-hidden relative flex"
+          style={shouldUseMobileLayout ? { paddingLeft: MOBILE_CONTENT_INSET_LEFT, paddingRight: MOBILE_CONTENT_INSET_RIGHT } : undefined}
+        >
           {shouldUseMobileLayout && (
           <div className="flex-1 flex flex-col min-h-0 w-full max-w-full min-w-0">
             <NativePullToRefresh
@@ -729,18 +732,14 @@ export default function AppContent() {
               } as React.CSSProperties}
             >
               <Suspense fallback={<ViewFallback />}>
-                {showDualPane ? (
-                  <div className="planner-dual-pane">
-                    <PlannerTimeline onPlanWithAi={() => setCurrentView('ai')} />
-                    <PlannerCalendar />
-                  </div>
-                ) : (
-                  <>
-                    {currentView === 'today' && (
+                {/* One wrapper for both layouts, so the open pane keeps its state (selected day, open task) when the device folds. */}
+                {(currentView === 'today' || currentView === 'dashboard') && (
+                  <div className={showDualPane ? 'planner-dual-pane' : 'contents'}>
+                    {(showDualPane || currentView === 'today') && (
                       <PlannerTimeline onPlanWithAi={() => setCurrentView('ai')} />
                     )}
-                    {currentView === 'dashboard' && <PlannerCalendar />}
-                  </>
+                    {(showDualPane || currentView === 'dashboard') && <PlannerCalendar besideTimeline={showDualPane} />}
+                  </div>
                 )}
                 {currentView === 'ai' && <PlannerChat />}
                 {currentView === 'notifications' && <NotificationsPanel />}
