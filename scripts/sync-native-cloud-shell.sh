@@ -37,6 +37,13 @@ check_native_project_permissions() {
   exit 1
 }
 
+if ! grep -q "MOBILE_USE_CLOUD_WEB_APP = true" src/lib/mobile-constants.ts; then
+  echo "❌ The native apps ship the UI inside the app, so there is no cloud shell to sync."
+  echo "   Use: npm run sync:platforms (testing) or npm run mobile:build (store release)."
+  echo "   For local testing against the live site, set MOBILE_USE_CLOUD_WEB_APP = true first."
+  exit 1
+fi
+
 echo "☁️  TaskZM — sync native cloud shell (loads https://app.taskzm.com)"
 echo "================================================================"
 

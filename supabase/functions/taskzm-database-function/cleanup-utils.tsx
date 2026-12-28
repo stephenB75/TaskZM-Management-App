@@ -6,6 +6,7 @@
  */
 
 import * as kv from './kv_store.tsx';
+import { deleteWorkspace, removeWorkspaceMember } from './workspace-access.ts';
 
 /**
  * Get all demo user IDs from the KV store
@@ -26,7 +27,7 @@ export async function getAllDemoUserIds(): Promise<string[]> {
 }
 
 /**
- * Delete all data for a specific user ID
+ * Delete all key-value data for a specific user ID
  */
 export async function deleteUserData(userId: string): Promise<{
   success: boolean;
@@ -36,58 +37,48 @@ export async function deleteUserData(userId: string): Promise<{
   const errors: string[] = [];
   let deletedKeys = 0;
 
-  try {
-    // 1. Get and delete workspace data
-    const workspaceId = await kv.get(`user_${userId}_workspace`);
-    
-    if (workspaceId) {
-      const workspaceKeys = await kv.getByPrefix(`workspace_${workspaceId}_`);
-      
-      for (const item of workspaceKeys) {
-        try {
-          await kv.del(item.key);
-          deletedKeys++;
-        } catch (error) {
-          errors.push(`Failed to delete ${item.key}: ${error}`);
-        }
-      }
-    }
-
-    // 2. Delete user-specific data
-    const userKeys = await kv.getByPrefix(`user_${userId}_`);
-    
-    for (const item of userKeys) {
-      try {
-        await kv.del(item.key);
-        deletedKeys++;
-      } catch (error) {
-        errors.push(`Failed to delete ${item.key}: ${error}`);
-      }
-    }
-
-    // 3. Delete calendar tokens
+  const attempt = async (label: string, step: () => Promise<number | void>) => {
     try {
-      await kv.del(`calendar_tokens_${userId}_google`);
-      await kv.del(`calendar_tokens_${userId}_outlook`);
-      await kv.del(`calendar_tokens_${userId}_apple`);
-      deletedKeys += 3;
+      deletedKeys += (await step()) ?? 0;
     } catch (error) {
-      // Calendar tokens might not exist - that's okay
+      errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  };
 
-    return {
-      success: errors.length === 0,
-      deletedKeys,
-      errors,
-    };
-  } catch (error) {
-    errors.push(`General error: ${error}`);
-    return {
-      success: false,
-      deletedKeys,
-      errors,
-    };
+  await attempt('workspaces', async () => {
+    const memberMarker = `_member_${userId}`;
+    const memberKeys = await kv.findKeys('workspace_', memberMarker);
+    const workspaceIds = new Set(
+      memberKeys.map((key) => key.slice('workspace_'.length, key.indexOf(memberMarker))),
+    );
+    const primary = await kv.get(`user_${userId}_workspace`);
+    if (primary) workspaceIds.add(String(primary));
+
+    let deleted = 0;
+    for (const workspaceId of workspaceIds) {
+      const owner = await kv.get(`workspace_${workspaceId}_owner`);
+      // Without an owner record, only the user's own workspace is safe to delete.
+      const isOwned = owner ? String(owner) === userId : workspaceId === String(primary);
+      if (isOwned) {
+        deleted += await deleteWorkspace(workspaceId);
+      } else {
+        await removeWorkspaceMember(workspaceId, userId);
+      }
+    }
+    return deleted;
+  });
+
+  // The workspace pointer lives under user_, so keep it until its workspace is gone.
+  if (errors.length === 0) {
+    await attempt('user data', () => kv.delByPrefix(`user_${userId}_`));
   }
+  await attempt('subscription', () => kv.delByPrefix(`user:${userId}:`));
+  await attempt('calendar tokens', () => kv.delByPrefix(`calendar_tokens_${userId}_`));
+  await attempt('iCloud calendar credentials', () =>
+    kv.mdel([`caldav_credentials_${userId}`, `caldav_last_sync_${userId}`]),
+  );
+
+  return { success: errors.length === 0, deletedKeys, errors };
 }
 
 /**

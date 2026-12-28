@@ -33,8 +33,8 @@ import { useTheme } from "../contexts/ThemeContext";
 import { logger } from "../lib/logger";
 import { toast } from '../lib/toast-wrapper';
 import { motion } from "motion/react";
-import { PrivacyPolicyDialog } from "./PrivacyPolicyDialog";
-import { TermsOfServiceDialog } from "./TermsOfServiceDialog";
+import { LegalDocumentDialog } from "./LegalDocumentDialog";
+import { PRIVACY_POLICY, TERMS_OF_SERVICE } from "../lib/legal-content";
 import taskzmLogoBlack from "../assets/Taskzm_Logo_BLK-removebg.png";  // Black logo for light mode
 import taskzmLogoGray from "../assets/taskzm-logo-gray.png";  // Gray logo for dark mode
 import { supabase } from '../lib/supabase-client';
@@ -1062,13 +1062,15 @@ export function AuthScreen() {
       </Dialog>
 
       {/* Privacy Policy Dialog */}
-      <PrivacyPolicyDialog
+      <LegalDocumentDialog
+        document={PRIVACY_POLICY}
         open={showPrivacyDialog}
         onOpenChange={setShowPrivacyDialog}
       />
 
       {/* Terms of Service Dialog */}
-      <TermsOfServiceDialog
+      <LegalDocumentDialog
+        document={TERMS_OF_SERVICE}
         open={showTermsDialog}
         onOpenChange={setShowTermsDialog}
       />

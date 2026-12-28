@@ -31,13 +31,13 @@ export function getMobileDeepLinkScheme(): string {
 }
 
 /** The web app (serves /calendar-oauth). APP_URL may point at the marketing site, so it is only allowlisted. */
-function appUrl(): string {
+export function webAppUrl(): string {
   return (Deno.env.get('CALENDAR_OAUTH_WEB_APP_URL') || DEFAULT_APP_URL).replace(/\/+$/, '');
 }
 
 /** Only our own web app (or local dev) may receive authorization codes. */
 export function resolveReturnOrigin(requestOrigin: string | null | undefined): string {
-  const fallback = appUrl();
+  const fallback = webAppUrl();
   if (!requestOrigin) return fallback;
   const allowed = new Set([fallback, DEFAULT_APP_URL, (Deno.env.get('APP_URL') || '').replace(/\/+$/, '')]);
   if (allowed.has(requestOrigin) || LOCAL_ORIGIN_PATTERN.test(requestOrigin)) return requestOrigin;
@@ -126,5 +126,5 @@ export function buildCalendarOAuthReturnUrl(
     params.set('error', result.error);
   }
   if (state?.isNative) return `${getMobileDeepLinkScheme()}://calendar-oauth?${params.toString()}`;
-  return `${state?.origin ?? appUrl()}${WEB_RETURN_PATH}?${params.toString()}`;
+  return `${state?.origin ?? webAppUrl()}${WEB_RETURN_PATH}?${params.toString()}`;
 }

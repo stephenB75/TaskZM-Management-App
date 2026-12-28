@@ -102,6 +102,7 @@ export interface User {
   expiresAt?: string; // Invitation expiration date
   invitationToken?: string; // Token for pending invitations
   teamId?: string; // Team ID when user is part of a team
+  isOwner?: boolean; // Owns the workspace; always an admin and cannot be removed
 }
 
 export interface Team {

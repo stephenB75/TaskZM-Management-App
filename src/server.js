@@ -57,6 +57,13 @@ const SPECIAL_MIME_TYPES = {
   '/.well-known/apple-app-site-association': 'application/json',
 };
 
+// Public pages built from lib/legal-content.ts. App Store Connect links to these URLs.
+const PAGE_FILES = {
+  '/privacy': '/privacy.html',
+  '/terms': '/terms.html',
+  '/support': '/support.html',
+};
+
 function getMimeType(path) {
   const ext = extname(path);
   return MIME_TYPES[ext] || 'application/octet-stream';
@@ -169,6 +176,11 @@ const server = createServer((req, res) => {
     // If avatar file not found, return 404
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('404 - Avatar Not Found');
+    return;
+  }
+
+  const pageFile = PAGE_FILES[pathname.replace(/\/$/, '')];
+  if (pageFile && serveStaticFile(pageFile, res)) {
     return;
   }
 

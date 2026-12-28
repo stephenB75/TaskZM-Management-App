@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase-client';
 import { setAccessToken } from '../lib/api';
 import { logger } from '../lib/logger';
 import { clearUserLocalStorage } from '../lib/utils';
+import { resetWorkspaces } from '../lib/workspace-session';
 import { removePushRegistrationFromServer } from '../lib/native-push-notifications';
 import { API_BASE } from '../lib/api';
 import { publicAnonKey } from '../utils/supabase/info';
@@ -163,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (storedUserId && storedUserId !== userData.id) {
           logger.info('Different user signing in, clearing localStorage');
           clearUserLocalStorage();
+          resetWorkspaces();
         }
         
         // Set current user ID
@@ -236,6 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Clear localStorage for new signup to prevent seeing old data
       clearUserLocalStorage();
+      resetWorkspaces();
       
       // Now sign in with the new credentials
       const session = await signIn(email, password);

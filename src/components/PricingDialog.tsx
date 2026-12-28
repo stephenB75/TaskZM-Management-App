@@ -29,6 +29,18 @@ import {
 import * as api from "../lib/api";
 import { getOfferings, restorePurchases, configureRevenueCat, purchaseProSubscription, isRevenueCatConfigured, isNativeStoreBilling, supportsBillingChannelChoice, getSubscriptionBillingChannel, setSubscriptionBillingChannel, type SubscriptionBillingChannel } from "../lib/revenuecat";
 import { logger } from "../lib/logger";
+import { PRIVACY_POLICY, TERMS_OF_SERVICE } from "../lib/legal-content";
+import { LegalDocumentDialog } from "./LegalDocumentDialog";
+
+/** The store's own sheet can stay open while the user signs in, so only web checkout times out. */
+function purchaseWithTimeout(packageType: 'monthly' | 'yearly') {
+  const purchase = purchaseProSubscription(packageType);
+  if (isNativeStoreBilling()) return purchase;
+  const timeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('Purchase request timed out. The payment provider may be experiencing delays. Please try again.')), TIMING_CONSTANTS.timeouts.purchase)
+  );
+  return Promise.race([purchase, timeout]);
+}
 
 interface DialogOffering {
   priceString: string;
@@ -75,6 +87,8 @@ export function PricingDialog({
   const [billingChannel, setBillingChannel] = React.useState<SubscriptionBillingChannel>(() =>
     getSubscriptionBillingChannel()
   );
+
+  const [legalDocument, setLegalDocument] = React.useState<'terms' | 'privacy' | null>(null);
 
   const platform = getPlatform();
   const { user } = useAuth();
@@ -437,12 +451,7 @@ export function PricingDialog({
         duration: TIMING_CONSTANTS.animations.medium * 10, // 2 seconds (2000ms)
       });
       
-      const purchasePromise = purchaseProSubscription('monthly');
-      const purchaseTimeout = new Promise<{ success: boolean; error?: string }>((_, reject) =>
-        setTimeout(() => reject(new Error('Purchase request timed out. The payment provider may be experiencing delays. Please try again.')), TIMING_CONSTANTS.timeouts.purchase)
-      );
-      
-      const result = await Promise.race([purchasePromise, purchaseTimeout]);
+      const result = await purchaseWithTimeout('monthly');
       
       if (!result.success) {
         // Don't show error toast for user cancellation - it's not an error
@@ -513,12 +522,7 @@ export function PricingDialog({
         duration: TIMING_CONSTANTS.animations.medium * 10, // 2 seconds (2000ms)
       });
       
-      const purchasePromise = purchaseProSubscription('yearly');
-      const purchaseTimeout = new Promise<{ success: boolean; error?: string }>((_, reject) =>
-        setTimeout(() => reject(new Error('Purchase request timed out. The payment provider may be experiencing delays. Please try again.')), TIMING_CONSTANTS.timeouts.purchase)
-      );
-      
-      const result = await Promise.race([purchasePromise, purchaseTimeout]);
+      const result = await purchaseWithTimeout('yearly');
       
       if (!result.success) {
         // Don't show error toast for user cancellation - it's not an error
@@ -848,7 +852,29 @@ export function PricingDialog({
               </Button>
             )}
           </div>
+
+          <div className={`mt-4 ${textSizes.detail} leading-relaxed text-muted-foreground`}>
+            <p>{isNativeStoreBilling() ? SUBSCRIPTION_UI_TEXT.native.autoRenewNotice : SUBSCRIPTION_UI_TEXT.autoRenewNotice}</p>
+            <div className="mt-2 flex flex-wrap gap-4">
+              <button type="button" className="py-2 underline" onClick={() => setLegalDocument('terms')}>
+                {TERMS_OF_SERVICE.title}
+              </button>
+              <button type="button" className="py-2 underline" onClick={() => setLegalDocument('privacy')}>
+                {PRIVACY_POLICY.title}
+              </button>
+            </div>
+          </div>
         </div>
+        <LegalDocumentDialog
+          document={TERMS_OF_SERVICE}
+          open={legalDocument === 'terms'}
+          onOpenChange={(isOpen) => setLegalDocument(isOpen ? 'terms' : null)}
+        />
+        <LegalDocumentDialog
+          document={PRIVACY_POLICY}
+          open={legalDocument === 'privacy'}
+          onOpenChange={(isOpen) => setLegalDocument(isOpen ? 'privacy' : null)}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -7,7 +7,7 @@ This guide covers building and submitting TaskZM for the **App Store** (iOS) and
 - **Apple Developer Program** (iOS)
 - **Google Play Console** account (Android, $25 one-time)
 - **RevenueCat** iOS/Android apps configured with App Store / Play Store subscription products
-- **Xcode** (macOS) for iOS builds
+- **Xcode 26 or later** (macOS) for iOS builds; App Store Connect [requires the iOS 26 SDK](https://developer.apple.com/support/upcoming-requirements/)
 - **Android Studio** for Android builds
 - Node.js 20+
 
@@ -21,7 +21,7 @@ Copy [`.env.example`](../.env.example) to `.env` in the project root and set:
 
 | Variable | Platform | Description |
 |----------|----------|-------------|
-| `VITE_REVENUECAT_IOS_API_KEY` | iOS | RevenueCat public API key for iOS app |
+| `VITE_REVENUECAT_IOS_API_KEY` | iOS | RevenueCat public API key for iOS app (`appl_…`). Required: `npm run mobile:build` stops without it, because iOS sells through the App Store only |
 | `VITE_REVENUECAT_ANDROID_API_KEY` | Android | RevenueCat public API key for Android app |
 | `VITE_REVENUECAT_WEB_PUBLIC_KEY` | Web | Existing Stripe/web billing key |
 
@@ -47,11 +47,9 @@ npm run sync:platforms   # after src/ changes — build + cap sync
 npm run mobile:build     # store release — version sync + build + cap sync
 ```
 
-From the `src/` directory:
+Run `npm install` in both the root and `src/` first. To open the native projects, from `src/`:
 
 ```bash
-npm install
-npm run mobile:build    # vite build + cap sync
 npm run cap:ios         # Open Xcode
 npm run cap:android     # Open Android Studio
 ```
@@ -87,15 +85,15 @@ cd src/ios/App && bundle install && bundle exec pod install
 
 ## iOS — TestFlight & App Store
 
-1. `cd src && npm run mobile:build`
-2. `npm run cap:ios`
+1. From the repo root: `npm run mobile:build`
+2. `cd src && npm run cap:ios`
 3. In Xcode:
    - Select your **Team** and enable **Automatic Signing**
    - Set **Bundle Identifier** to `com.app.taskzm.com`
    - Enable **In-App Purchase** capability
 4. **Product → Archive → Distribute App → App Store Connect**
 5. In **App Store Connect**:
-   - Create app record, privacy policy URL, support URL
+   - Create app record with the privacy policy URL (`https://app.taskzm.com/privacy`) and support URL (`https://app.taskzm.com/support`)
    - Configure subscription products (linked in RevenueCat)
    - Complete App Privacy questionnaire
    - Submit for review via TestFlight first
@@ -116,7 +114,7 @@ keytool -genkey -v -keystore taskzm-upload.keystore -alias taskzm -keyalg RSA -k
 ```
 
 2. Configure signing in `android/app/build.gradle` (do not commit keystore passwords)
-3. `cd src && npm run mobile:build`
+3. From the repo root: `npm run mobile:build`
 4. Android Studio → **Build → Generate Signed Bundle / APK** → AAB
 5. Upload to Play Console **Internal testing** track
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 // Icons migrated to Icon component
+import { openWorkspaceOnNextLoad } from '../lib/workspace-session';
 import { Icon } from './Icon';
 import { ICON_SIZE_SM, ICON_SIZE_MD, ICON_SIZE_LG, ICON_SIZE_2XL, ICON_SIZE_3XL, MAIN_BG_GRADIENT_CLASS } from '../lib/layout-constants';
 import { Button } from './ui/button';
@@ -17,7 +18,7 @@ interface InviteAcceptancePageProps {
 }
 
 export function InviteAcceptancePage({ token }: InviteAcceptancePageProps) {
-  const { signIn } = useAuth();
+  const { signIn, user } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [isValidating, setIsValidating] = useState(true);
   const [isAccepting, setIsAccepting] = useState(false);
@@ -87,6 +88,15 @@ export function InviteAcceptancePage({ token }: InviteAcceptancePageProps) {
             // Still redirect to home, user can sign in manually
             window.location.href = '/';
             return;
+          }
+        }
+
+        if (needsPassword || user) {
+          try {
+            await api.getUserWorkspaces();
+            openWorkspaceOnNextLoad(response.userId, response.workspaceId);
+          } catch (listError) {
+            logger.debug('Could not open the joined workspace directly:', listError);
           }
         }
 

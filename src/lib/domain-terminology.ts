@@ -11,7 +11,6 @@ import {
   DOMAIN_EXCLUSION_TERMS,
   DESCRIPTION_GENERATION_CONFIG,
 } from './ai-config';
-import { MILLISECONDS_PER_HOUR } from './business-constants';
 import { logger } from './logger';
 import { getFromLocalStorage, saveToLocalStorage } from './utils';
 import { DEFAULT_TASK_DOMAIN } from './task-constants';
@@ -19,26 +18,6 @@ import type { Domain } from './domain-types';
 
 export type { Domain } from './domain-types';
 
-/** Lazy api import to avoid circular dependency (domain-terminology -> api). */
-async function getSharedTerminologyFromApi(domain: Domain) {
-  const api = await import('./api');
-  return api.getSharedTerminology(domain);
-}
-/** Fetch all domains' shared terminology in one request (reduces Edge invocations from 4 to 1). */
-async function getAllSharedTerminologyFromApi() {
-  const api = await import('./api');
-  return api.getAllSharedTerminology();
-}
-async function saveSharedTerminologyToApi(
-  domain: Domain,
-  keywords: string[],
-  phrases: string[],
-  verbs: string[],
-  nouns: string[]
-) {
-  const api = await import('./api');
-  return api.saveSharedTerminology(domain, keywords, phrases, verbs, nouns);
-}
 
 /**
  * Terminology configuration constants
@@ -48,8 +27,6 @@ const TERMINOLOGY_CONFIG = {
   minPhraseLength: 3, // Minimum length for phrases
   minVerbLength: 2, // Minimum length for verbs
   minNounLength: 2, // Minimum length for nouns
-  sharedTerminologyCacheTTL: 2 * MILLISECONDS_PER_HOUR, // 2 hours - reduces refetches and Edge invocations
-  maxSharedTermsPerDomain: 1000, // Maximum number of shared terms to fetch per domain
 } as const;
 
 export interface DomainTerminology {
@@ -1958,9 +1935,8 @@ function saveUserTerminology(userTerminology: UserLearnedTerminology): void {
 }
 
 /**
- * Saves new keywords, phrases, verbs, and nouns to both libraries so users can access them:
- * - Local library: user terminology in localStorage (user-specific)
- * - Shared library: shared_terminology table via API (for all users)
+ * Saves new keywords, phrases, verbs, and nouns to the local library (localStorage, user-specific).
+ * Learned terms come from task text, so they must never leave the device.
  * @param domain - The domain to add terms to
  * @param newKeywords - New keywords to add (if not already in library)
  * @param newPhrases - New phrases to add (if not already in library)
@@ -2001,10 +1977,6 @@ export function saveNewTerminologyToLibrary(
 
   const domainTerminology = userTerminology[domain];
   let addedCount = 0;
-  const addedKeywords: string[] = [];
-  const addedPhrases: string[] = [];
-  const addedVerbs: string[] = [];
-  const addedNouns: string[] = [];
 
   // Add new keywords (case-insensitive check)
   newKeywords.forEach(keyword => {
@@ -2019,7 +1991,6 @@ export function saveNewTerminologyToLibrary(
     if (!existsInBase && !existsInUser) {
       const trimmed = keyword.trim();
       domainTerminology.keywords.push(trimmed);
-      addedKeywords.push(trimmed);
       addedCount++;
       logger.debug(`Added new keyword to ${domain} terminology: "${keyword}"`);
     }
@@ -2038,7 +2009,6 @@ export function saveNewTerminologyToLibrary(
     if (!existsInBase && !existsInUser) {
       const trimmed = phrase.trim();
       domainTerminology.phrases.push(trimmed);
-      addedPhrases.push(trimmed);
       addedCount++;
       logger.debug(`Added new phrase to ${domain} terminology: "${phrase}"`);
     }
@@ -2055,7 +2025,6 @@ export function saveNewTerminologyToLibrary(
     if (!existsInBase && !existsInUser) {
       const trimmed = verb.trim();
       domainTerminology.verbs.push(trimmed);
-      addedVerbs.push(trimmed);
       addedCount++;
       logger.debug(`Added new verb to ${domain} terminology: "${verb}"`);
     }
@@ -2072,38 +2041,14 @@ export function saveNewTerminologyToLibrary(
     if (!existsInBase && !existsInUser) {
       const trimmed = noun.trim();
       domainTerminology.nouns.push(trimmed);
-      addedNouns.push(trimmed);
       addedCount++;
       logger.debug(`Added new noun to ${domain} terminology: "${noun}"`);
     }
   });
 
-  // Save to both libraries when any new terms were added
   if (addedCount > 0) {
-    // 1. Local library: user terminology (localStorage, user-specific)
     saveUserTerminology(userTerminology);
-    
-    // 2. Shared library: shared_terminology table (for all users). Send only the terms we just added so both libraries stay in sync.
-    saveSharedTerminologyToApi(domain, addedKeywords, addedPhrases, addedVerbs, addedNouns)
-      .then(result => {
-        if (result.success) {
-          logger.info(`✅ Saved ${result.saved} new terms to shared ${domain} terminology (${result.skipped} skipped)`, {
-            domain,
-            saved: result.saved,
-            skipped: result.skipped,
-          });
-          
-          // Invalidate cache for this domain to force refresh on next fetch
-          sharedTerminologyCache.delete(domain);
-        } else {
-          logger.warn(`⚠️ Failed to save some terms to shared terminology: ${result.skipped} skipped`);
-        }
-      })
-      .catch(error => {
-        logger.warn('Error saving to shared terminology (non-blocking):', error);
-        // Non-blocking: continue even if shared save fails
-      });
-    
+
     logger.info(`✅ Saved ${addedCount} new terms to ${domain} terminology library`, {
       domain,
       keywords: newKeywords.length,
@@ -2117,129 +2062,18 @@ export function saveNewTerminologyToLibrary(
 
 
 /**
- * Cache for shared terminology fetched from the database
- * Stores { terminology: { keywords, phrases, verbs, nouns }, timestamp: number }
- * Note: Shared terminology only includes keywords, phrases, verbs, nouns (not pronouns, context, effortMultiplier)
- */
-const sharedTerminologyCache = new Map<Domain, { 
-  terminology: { keywords: string[]; phrases: string[]; verbs: string[]; nouns: string[]; }; 
-  timestamp: number 
-}>();
-
-const DOMAINS_FOR_BATCH: (Exclude<Domain, 'mixed'>)[] = ['business', 'home', 'personal', 'world'];
-
-/**
- * Get domain-specific terminology (synchronous version, uses cached shared terms)
- * Merges base terminology with user-learned terminology from localStorage and cached shared terms.
+ * Get domain-specific terminology: base terms plus the terms learned on this device.
  */
 export function getDomainTerminology(domain: Domain): DomainTerminology {
   const baseTerminology = DOMAIN_TERMINOLOGIES[domain] || DOMAIN_TERMINOLOGIES.personal;
   const userTerminology = loadUserTerminology();
   const userDomainTerms = userTerminology[domain];
-  const cachedShared = sharedTerminologyCache.get(domain);
 
-  // Merge base, cached shared (if available), and user-learned
   return {
-    keywords: [...baseTerminology.keywords, ...(cachedShared?.terminology.keywords || []), ...(userDomainTerms?.keywords || [])],
-    phrases: [...baseTerminology.phrases, ...(cachedShared?.terminology.phrases || []), ...(userDomainTerms?.phrases || [])],
-    verbs: [...baseTerminology.verbs, ...(cachedShared?.terminology.verbs || []), ...(userDomainTerms?.verbs || [])],
-    nouns: [...baseTerminology.nouns, ...(cachedShared?.terminology.nouns || []), ...(userDomainTerms?.nouns || [])],
-    pronouns: baseTerminology.pronouns,
-    context: baseTerminology.context,
-    effortMultiplier: baseTerminology.effortMultiplier,
-  };
-}
-
-/**
- * Fetch shared terminology for all domains in one Edge call, populate per-domain cache, and return full DomainTerminology per domain.
- * Used by createAIContext so one breakdown = 1 invocation instead of 4 when cache is cold.
- */
-export async function getBatchSharedTerminologyAsync(): Promise<Record<Exclude<Domain, 'mixed'>, DomainTerminology>> {
-  const now = Date.now();
-  const ttl = TERMINOLOGY_CONFIG.sharedTerminologyCacheTTL;
-  const allCached = DOMAINS_FOR_BATCH.every(d => {
-    const entry = sharedTerminologyCache.get(d);
-    return entry && now - entry.timestamp < ttl;
-  });
-  if (allCached) {
-    logger.debug('Using cached shared terminology for all domains (batch)');
-    return {
-      business: getDomainTerminology('business'),
-      home: getDomainTerminology('home'),
-      personal: getDomainTerminology('personal'),
-      world: getDomainTerminology('world'),
-    };
-  }
-  try {
-    const data = await getAllSharedTerminologyFromApi();
-    DOMAINS_FOR_BATCH.forEach(domain => {
-      const terminology = data[domain] || { keywords: [], phrases: [], verbs: [], nouns: [] };
-      sharedTerminologyCache.set(domain, { terminology, timestamp: Date.now() });
-    });
-    logger.debug('Fetched and cached shared terminology for all domains (single batch request)');
-  } catch (error) {
-    logger.warn('Failed to fetch batch shared terminology, using only local:', error);
-  }
-  return {
-    business: getDomainTerminology('business'),
-    home: getDomainTerminology('home'),
-    personal: getDomainTerminology('personal'),
-    world: getDomainTerminology('world'),
-  };
-}
-
-/**
- * Get domain-specific terminology asynchronously, merging base, shared, and user-learned terms.
- * Uses caching for shared terms.
- */
-export async function getDomainTerminologyAsync(domain: Domain): Promise<DomainTerminology> {
-  const baseTerminology = DOMAIN_TERMINOLOGIES[domain] || DOMAIN_TERMINOLOGIES.personal;
-  const userTerminology = loadUserTerminology();
-  const userDomainTerms = userTerminology[domain];
-
-  // Check cache for shared terminology
-  const cached = sharedTerminologyCache.get(domain);
-  if (cached && Date.now() - cached.timestamp < TERMINOLOGY_CONFIG.sharedTerminologyCacheTTL) {
-    logger.debug(`Using cached shared terminology for domain: ${domain}`);
-    // Merge base, cached shared, and user-learned
-    return {
-      keywords: [...baseTerminology.keywords, ...cached.terminology.keywords, ...(userDomainTerms?.keywords || [])],
-      phrases: [...baseTerminology.phrases, ...cached.terminology.phrases, ...(userDomainTerms?.phrases || [])],
-      verbs: [...baseTerminology.verbs, ...cached.terminology.verbs, ...(userDomainTerms?.verbs || [])],
-      nouns: [...baseTerminology.nouns, ...cached.terminology.nouns, ...(userDomainTerms?.nouns || [])],
-      pronouns: baseTerminology.pronouns,
-      context: baseTerminology.context,
-      effortMultiplier: baseTerminology.effortMultiplier,
-    };
-  }
-
-  // Fetch shared terminology from API
-  let sharedTerms: { keywords: string[]; phrases: string[]; verbs: string[]; nouns: string[]; } = {
-    keywords: [], phrases: [], verbs: [], nouns: []
-  };
-  try {
-    const response = await getSharedTerminologyFromApi(domain);
-    if (response && (response.keywords.length > 0 || response.phrases.length > 0 || response.verbs.length > 0 || response.nouns.length > 0)) {
-      sharedTerms = {
-        keywords: response.keywords || [],
-        phrases: response.phrases || [],
-        verbs: response.verbs || [],
-        nouns: response.nouns || []
-      };
-      // Update cache
-      sharedTerminologyCache.set(domain, { terminology: sharedTerms, timestamp: Date.now() });
-      logger.debug(`Fetched and cached shared terminology for domain: ${domain}`);
-    }
-  } catch (error) {
-    logger.warn(`Failed to fetch shared terminology for domain ${domain}, using only local:`, error);
-  }
-
-  // Merge base, fetched shared, and user-learned
-  return {
-    keywords: [...baseTerminology.keywords, ...sharedTerms.keywords, ...(userDomainTerms?.keywords || [])],
-    phrases: [...baseTerminology.phrases, ...sharedTerms.phrases, ...(userDomainTerms?.phrases || [])],
-    verbs: [...baseTerminology.verbs, ...sharedTerms.verbs, ...(userDomainTerms?.verbs || [])],
-    nouns: [...baseTerminology.nouns, ...sharedTerms.nouns, ...(userDomainTerms?.nouns || [])],
+    keywords: [...baseTerminology.keywords, ...(userDomainTerms?.keywords || [])],
+    phrases: [...baseTerminology.phrases, ...(userDomainTerms?.phrases || [])],
+    verbs: [...baseTerminology.verbs, ...(userDomainTerms?.verbs || [])],
+    nouns: [...baseTerminology.nouns, ...(userDomainTerms?.nouns || [])],
     pronouns: baseTerminology.pronouns,
     context: baseTerminology.context,
     effortMultiplier: baseTerminology.effortMultiplier,

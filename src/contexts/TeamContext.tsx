@@ -9,6 +9,8 @@ import { createDefaultTeamContext } from '../lib/context-defaults';
 import { TEAM_MAX_MEMBERS } from '../lib/layout-constants';
 import { TEAM_PANEL_UI_TEXT } from '../lib/team-panel-constants';
 import { pickAvatarFromPoolAuto } from '../lib/avatar-utils';
+import { saveToLocalStorage } from '../lib/utils';
+import { getActiveWorkspace } from '../lib/workspace-session';
 
 interface TeamContextType {
   // Legacy workspace-based team (for backward compatibility)
@@ -81,7 +83,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
           email: user.email || '',
           name: user.name || 'You',
           avatar: user.avatar || pickAvatarFromPoolAuto(user.email || user.name || user.id),
-          role: 'admin' as const,
+          role: getActiveWorkspace()?.role ?? ('admin' as const),
           inviteStatus: 'accepted' as const,
         });
       }
@@ -89,11 +91,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       setTeamMembers(allMembers);
       
       // Also save to localStorage as backup
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(allMembers));
-      } catch (error) {
-        console.error('Failed to save team members to localStorage:', error);
-      }
+      saveToLocalStorage(STORAGE_KEY, allMembers);
     } catch (error) {
       // Silently handle 404s - they're expected for new workspaces
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -344,7 +342,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     // If user is not in teamMembers yet, check their role property
     // Default to admin if not explicitly set (workspace owners can create teams)
     const userMember = teamMembers.find(m => m.id === user.id);
-    const userRole = userMember?.role || user.role || 'admin';
+    const userRole = getActiveWorkspace()?.role ?? userMember?.role ?? user.role ?? 'admin';
     
     if (userRole !== 'admin') {
       toast.error(TEAM_PANEL_UI_TEXT.onlyAdminsCanCreateTeams);

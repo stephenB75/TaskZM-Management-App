@@ -10,13 +10,14 @@ import * as emailService from "./email-service.tsx";
 import * as appleCaldavSync from "./apple-caldav-sync.tsx";
 import * as googleCalendarSync from "./google-calendar-sync.tsx";
 import * as pushService from "./push-service.tsx";
+import * as workspaceAccess from "./workspace-access.ts";
 import {
   getGoogleOAuthConfig,
   getGoogleOAuthConfigDiagnostics,
   getGoogleRedirectUri,
   mapGoogleTokenExchangeError,
 } from "./google-oauth-config.ts";
-import { buildOAuthState, parseOAuthState, buildCalendarOAuthReturnUrl, type OAuthCalendarProvider } from "./mobile-oauth-helpers.ts";
+import { webAppUrl, buildOAuthState, parseOAuthState, buildCalendarOAuthReturnUrl, type OAuthCalendarProvider } from "./mobile-oauth-helpers.ts";
 
 // ============================================================================
 // APP INITIALIZATION
@@ -52,6 +53,8 @@ app.options("*", (c) => {
 
 // Demo account configuration
 const DEMO_CLEANUP_TIMEOUT_MINUTES = 15; // Minutes - Demo accounts are cleaned up after this inactivity period
+
+const DEMO_EMAIL_PATTERN = /^demo_[^@\s]+@taskzm\.app$/i;
 
 // ============================================================================
 // HELPER FUNCTIONS
@@ -94,7 +97,21 @@ const getSupabaseClient = () => {
 };
 
 // Verify user from access token
-const verifyUser = async (request: Request) => {
+const verifiedUsers = new WeakMap<Request, ReturnType<typeof readVerifiedUser>>();
+
+/** The guard and the handler both need the caller, so each request is verified once. */
+const verifyUser = (request: Request) => {
+  let result = verifiedUsers.get(request);
+  if (!result) {
+    result = readVerifiedUser(request);
+    verifiedUsers.set(request, result);
+  }
+  return result;
+};
+
+const readVerifiedUser = async (
+  request: Request,
+): Promise<{ userId: string; error: null } | { userId: null; error: string }> => {
   const accessToken = request.headers.get('Authorization')?.split(' ')[1];
   if (!accessToken) {
     return { userId: null, error: 'No access token provided' };
@@ -111,262 +128,40 @@ const verifyUser = async (request: Request) => {
 };
 
 // ============================================================================
+// WORKSPACE ROLE CHECKS (see workspace-access.ts; must be registered before the routes)
+// ============================================================================
+
+const ROUTE_BASE = "/taskzm-database-function";
+const contentGuard = workspaceAccess.workspaceGuard(verifyUser, { read: 'viewer', write: 'member' });
+const manageGuard = workspaceAccess.workspaceGuard(verifyUser, { read: 'viewer', write: 'admin' });
+const teamGuard = workspaceAccess.teamGuard(verifyUser);
+
+for (const resource of ['tasks', 'projects', 'time-tracking', 'settings', 'activities']) {
+  app.use(`${ROUTE_BASE}/${resource}/:workspaceId/*`, contentGuard);
+}
+app.use(
+  `${ROUTE_BASE}/folders/:workspaceId/*`,
+  workspaceAccess.workspaceGuard(verifyUser, { read: 'viewer', write: 'member', allowOwnMissing: true }),
+);
+app.on(['GET', 'PUT'], `${ROUTE_BASE}/workspace/:workspaceId`, manageGuard);
+app.use(`${ROUTE_BASE}/team/:workspaceId/invite`, manageGuard);
+app.use(`${ROUTE_BASE}/team/:workspaceId/members/*`, manageGuard);
+app.use(`${ROUTE_BASE}/team/:workspaceId/invitations/*`, manageGuard);
+// /teams/:id is a workspace id for GET and POST, and a team id everywhere else.
+app.on(['GET', 'POST'], `${ROUTE_BASE}/teams/:workspaceId`, manageGuard);
+app.on(['PUT', 'DELETE'], `${ROUTE_BASE}/teams/:teamId`, teamGuard);
+app.use(`${ROUTE_BASE}/teams/:teamId/invite`, teamGuard);
+app.use(`${ROUTE_BASE}/teams/:teamId/members/*`, teamGuard);
+
+// ============================================================================
 // SHARED TERMINOLOGY
 // ============================================================================
 
 // Terminology configuration constants
-const TERMINOLOGY_CONFIG = {
-  minKeywordLength: 2,
-  minPhraseLength: 3,
-  minVerbLength: 2,
-  minNounLength: 2,
-  maxTermsPerDomain: 1000,
-  validDomains: ['business', 'home', 'personal', 'world'] as const,
-  validTermTypes: ['keyword', 'phrase', 'verb', 'noun'] as const,
-} as const;
-
-// Helper: group raw terminology rows into { keywords, phrases, verbs, nouns }
-function groupTerminologyByType(terminology: { term_type: string; term: string }[] | null): {
-  keywords: string[];
-  phrases: string[];
-  verbs: string[];
-  nouns: string[];
-} {
-  const grouped = { keywords: [] as string[], phrases: [] as string[], verbs: [] as string[], nouns: [] as string[] };
-  terminology?.forEach(item => {
-    if (item.term_type === 'keyword') grouped.keywords.push(item.term);
-    else if (item.term_type === 'phrase') grouped.phrases.push(item.term);
-    else if (item.term_type === 'verb') grouped.verbs.push(item.term);
-    else if (item.term_type === 'noun') grouped.nouns.push(item.term);
-  });
-  return grouped;
-}
-
-// Get shared terminology for ALL domains in one call (reduces Edge invocations from 4 to 1 per cold breakdown)
-app.get("/taskzm-database-function/shared-terminology", async (c) => {
-  try {
-    const supabase = getSupabaseClient();
-    const empty = { keywords: [] as string[], phrases: [] as string[], verbs: [] as string[], nouns: [] as string[] };
-
-    const results = await Promise.all(
-      TERMINOLOGY_CONFIG.validDomains.map(async (domain) => {
-        const { data: terminology, error } = await supabase
-          .from('shared_terminology')
-          .select('term_type, term, usage_count')
-          .eq('domain', domain)
-          .order('usage_count', { ascending: false })
-          .limit(TERMINOLOGY_CONFIG.maxTermsPerDomain);
-
-        if (error) {
-          if (error.code === '42P01' || error.message?.includes('does not exist')) return { domain, terminology: empty };
-          console.error(`Error fetching shared terminology for ${domain}:`, error);
-          return { domain, terminology: empty };
-        }
-        return { domain, terminology: groupTerminologyByType(terminology) };
-      })
-    );
-
-    const body: Record<string, { keywords: string[]; phrases: string[]; verbs: string[]; nouns: string[] }> = {};
-    results.forEach(({ domain, terminology }) => { body[domain] = terminology; });
-    return c.json(body);
-  } catch (error) {
-    console.error('Error in shared-terminology (all) GET:', error);
-    return c.json({ error: getErrorMessage(error) }, 500);
-  }
-});
-
-// Get shared terminology for a single domain (kept for backward compatibility)
-app.get("/taskzm-database-function/shared-terminology/:domain", async (c) => {
-  try {
-    const domain = c.req.param('domain');
-
-    if (!TERMINOLOGY_CONFIG.validDomains.includes(domain as any)) {
-      return c.json({ error: 'Invalid domain' }, 400);
-    }
-
-    const supabase = getSupabaseClient();
-    const { data: terminology, error } = await supabase
-      .from('shared_terminology')
-      .select('term_type, term, usage_count')
-      .eq('domain', domain)
-      .order('usage_count', { ascending: false })
-      .limit(TERMINOLOGY_CONFIG.maxTermsPerDomain);
-
-    if (error) {
-      if (error.code === '42P01' || error.message?.includes('does not exist')) {
-        return c.json({ terminology: groupTerminologyByType(null) });
-      }
-      console.error('Error fetching shared terminology:', error);
-      return c.json({ error: getErrorMessage(error) }, 500);
-    }
-
-    return c.json({ terminology: groupTerminologyByType(terminology) });
-  } catch (error) {
-    console.error('Error in shared-terminology GET:', error);
-    return c.json({ error: getErrorMessage(error) }, 500);
-  }
-});
-
-// Save new terminology to shared library
-app.post("/taskzm-database-function/shared-terminology", async (c) => {
-  try {
-    const { userId, error: authError } = await verifyUser(c.req.raw);
-    if (authError || !userId) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const body = await c.req.json();
-    const { domain, keywords = [], phrases = [], verbs = [], nouns = [] } = body;
-
-    // Validate domain
-    if (!domain || !TERMINOLOGY_CONFIG.validDomains.includes(domain as any)) {
-      return c.json({ error: 'Invalid domain' }, 400);
-    }
-
-    const supabase = getSupabaseClient();
-    let savedCount = 0;
-    let skippedCount = 0;
-
-    // Save keywords
-    for (const keyword of keywords) {
-      if (!keyword || typeof keyword !== 'string' || keyword.trim().length < TERMINOLOGY_CONFIG.minKeywordLength) {
-        skippedCount++;
-        continue;
-      }
-      
-      try {
-        const { error: upsertError } = await supabase.rpc('upsert_shared_terminology', {
-          p_domain: domain,
-          p_term_type: 'keyword',
-          p_term: keyword.trim(),
-          p_user_id: userId,
-        });
-        
-        if (upsertError) {
-          // If table doesn't exist, skip silently (table will be created by migration)
-          if (upsertError.code === '42P01' || upsertError.message?.includes('does not exist')) {
-            console.warn(`shared_terminology table does not exist, skipping keyword "${keyword}"`);
-          } else {
-            console.warn(`Failed to save keyword "${keyword}":`, upsertError);
-          }
-          skippedCount++;
-        } else {
-          savedCount++;
-        }
-      } catch (err) {
-        console.warn(`Error saving keyword "${keyword}":`, err);
-        skippedCount++;
-      }
-    }
-
-    // Save phrases
-    for (const phrase of phrases) {
-      if (!phrase || typeof phrase !== 'string' || phrase.trim().length < TERMINOLOGY_CONFIG.minPhraseLength) {
-        skippedCount++;
-        continue;
-      }
-      
-      try {
-        const { error: upsertError } = await supabase.rpc('upsert_shared_terminology', {
-          p_domain: domain,
-          p_term_type: 'phrase',
-          p_term: phrase.trim(),
-          p_user_id: userId,
-        });
-        
-        if (upsertError) {
-          // If table doesn't exist, skip silently (table will be created by migration)
-          if (upsertError.code === '42P01' || upsertError.message?.includes('does not exist')) {
-            console.warn(`shared_terminology table does not exist, skipping phrase "${phrase}"`);
-          } else {
-            console.warn(`Failed to save phrase "${phrase}":`, upsertError);
-          }
-          skippedCount++;
-        } else {
-          savedCount++;
-        }
-      } catch (err) {
-        console.warn(`Error saving phrase "${phrase}":`, err);
-        skippedCount++;
-      }
-    }
-
-    // Save verbs
-    for (const verb of verbs) {
-      if (!verb || typeof verb !== 'string' || verb.trim().length < TERMINOLOGY_CONFIG.minVerbLength) {
-        skippedCount++;
-        continue;
-      }
-      
-      try {
-        const { error: upsertError } = await supabase.rpc('upsert_shared_terminology', {
-          p_domain: domain,
-          p_term_type: 'verb',
-          p_term: verb.trim(),
-          p_user_id: userId,
-        });
-        
-        if (upsertError) {
-          // If table doesn't exist, skip silently (table will be created by migration)
-          if (upsertError.code === '42P01' || upsertError.message?.includes('does not exist')) {
-            console.warn(`shared_terminology table does not exist, skipping verb "${verb}"`);
-          } else {
-            console.warn(`Failed to save verb "${verb}":`, upsertError);
-          }
-          skippedCount++;
-        } else {
-          savedCount++;
-        }
-      } catch (err) {
-        console.warn(`Error saving verb "${verb}":`, err);
-        skippedCount++;
-      }
-    }
-
-    // Save nouns
-    for (const noun of nouns) {
-      if (!noun || typeof noun !== 'string' || noun.trim().length < TERMINOLOGY_CONFIG.minNounLength) {
-        skippedCount++;
-        continue;
-      }
-      
-      try {
-        const { error: upsertError } = await supabase.rpc('upsert_shared_terminology', {
-          p_domain: domain,
-          p_term_type: 'noun',
-          p_term: noun.trim(),
-          p_user_id: userId,
-        });
-        
-        if (upsertError) {
-          // If table doesn't exist, skip silently (table will be created by migration)
-          if (upsertError.code === '42P01' || upsertError.message?.includes('does not exist')) {
-            console.warn(`shared_terminology table does not exist, skipping noun "${noun}"`);
-          } else {
-            console.warn(`Failed to save noun "${noun}":`, upsertError);
-          }
-          skippedCount++;
-        } else {
-          savedCount++;
-        }
-      } catch (err) {
-        console.warn(`Error saving noun "${noun}":`, err);
-        skippedCount++;
-      }
-    }
-
-    console.log(`✅ Saved ${savedCount} new terms to shared terminology (${skippedCount} skipped)`);
-
-    return c.json({ 
-      success: true,
-      saved: savedCount,
-      skipped: skippedCount,
-    });
-  } catch (error) {
-    console.error('Error in shared-terminology POST:', error);
-    return c.json({ error: getErrorMessage(error) }, 500);
-  }
-});
+const TERMINOLOGY_RETIRED = { error: 'Retired: learned terminology stays on the device. This endpoint is no longer used.' };
+app.get("/taskzm-database-function/shared-terminology", (c) => c.json(TERMINOLOGY_RETIRED, 410));
+app.get("/taskzm-database-function/shared-terminology/:domain", (c) => c.json(TERMINOLOGY_RETIRED, 410));
+app.post("/taskzm-database-function/shared-terminology", (c) => c.json(TERMINOLOGY_RETIRED, 410));
 
 // ============================================================================
 // SERVER-SIDE AI (DESCRIPTION GENERATION)
@@ -711,6 +506,9 @@ async function getWorkspaceMembers(workspaceId: string): Promise<string[]> {
 
 const INVITATION_EXPIRY_DAYS = 7;
 
+/** Invitations open in the web app, where they can be accepted without installing anything. */
+const invitationLink = (token: string) => `${webAppUrl()}/invite?token=${token}`;
+
 async function findUserByEmail(
   supabase: ReturnType<typeof getSupabaseClient>,
   email: string,
@@ -732,44 +530,9 @@ async function findUserByEmail(
   return null;
 }
 
-async function assertWorkspaceMemberOrOwner(
-  workspaceId: string,
-  userId: string,
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  const workspaceOwner = await kv.get(`workspace_${workspaceId}_owner`);
-  if (!workspaceOwner) {
-    return { ok: false, status: 404, error: 'Workspace not found' };
-  }
-  const members = await getWorkspaceMembers(workspaceId);
-  if (members.includes(userId) || workspaceOwner === userId) {
-    return { ok: true };
-  }
-  return { ok: false, status: 403, error: 'Unauthorized: Not a workspace member' };
-}
-
-async function assertWorkspaceAdminOrOwner(
-  workspaceId: string,
-  userId: string,
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  const workspaceOwner = await kv.get(`workspace_${workspaceId}_owner`);
-  if (!workspaceOwner) {
-    return { ok: false, status: 404, error: 'Workspace not found' };
-  }
-  if (workspaceOwner === userId) {
-    return { ok: true };
-  }
-  const members = await getWorkspaceMembers(workspaceId);
-  if (!members.includes(userId)) {
-    return { ok: false, status: 403, error: 'Unauthorized: Not a workspace member' };
-  }
-  const role = await kv.get(`workspace_${workspaceId}_member_${userId}_role`);
-  if (role === 'admin') {
-    return { ok: true };
-  }
-  return { ok: false, status: 403, error: 'Unauthorized: Admin access required' };
-}
-
 async function cancelPendingInvitation(workspaceId: string, token: string) {
+  const invitation = workspaceAccess.parseJson<{ workspaceId?: string } | null>(await kv.get(`invitation_${token}`), null);
+  if (invitation && invitation.workspaceId !== workspaceId) return;
   await kv.del(`invitation_${token}`);
   const invitationTokensStr = await kv.get(`workspace_${workspaceId}_invitations`);
   if (invitationTokensStr) {
@@ -842,7 +605,7 @@ async function sendWorkspaceInvitation(options: {
         ...existingPending.invitation,
         token: existingPending.token,
       },
-      inviteLink: `https://taskzm.com/invite?token=${existingPending.token}`,
+      inviteLink: invitationLink(existingPending.token),
       alreadyPending: true,
     };
   }
@@ -886,7 +649,7 @@ async function sendWorkspaceInvitation(options: {
   }
 
   const workspaceName = emailSubjectName || (await kv.get(`workspace_${workspaceId}_name`));
-  const inviteLink = `https://taskzm.com/invite?token=${invitationToken}`;
+  const inviteLink = invitationLink(invitationToken);
   const emailResult = await emailService.sendInvitationEmail({
     to: normalizedEmail,
     inviterName,
@@ -922,20 +685,13 @@ async function addExistingUserToWorkspaceDirect(options: {
     user_metadata?: { name?: string; avatar?: string };
   };
   name: string;
-  role: string;
+  role: workspaceAccess.WorkspaceRole;
   avatar?: string;
   teamId?: string;
 }): Promise<{ member: Record<string, unknown> } | { error: string; status: number }> {
   const { workspaceId, existingUser, name, role, avatar, teamId } = options;
 
-  let workspaceMembers = await getWorkspaceMembers(workspaceId);
-  const wasInWorkspace = workspaceMembers.includes(existingUser.id);
-
-  if (!wasInWorkspace) {
-    workspaceMembers.push(existingUser.id);
-    await kv.set(`workspace_${workspaceId}_members`, JSON.stringify(workspaceMembers));
-    await kv.set(`workspace_${workspaceId}_member_${existingUser.id}_role`, role || 'member');
-  }
+  const wasInWorkspace = (await workspaceAccess.getWorkspaceRole(workspaceId, existingUser.id)) !== null;
 
   if (teamId) {
     const teamData = await kv.get(`team_${teamId}`);
@@ -957,22 +713,18 @@ async function addExistingUserToWorkspaceDirect(options: {
       return { error: `Maximum of ${team.maxMembers} members per team`, status: 400 };
     }
 
+    await workspaceAccess.addWorkspaceMember(workspaceId, existingUser.id, role);
     teamMemberIds.push(existingUser.id);
     await kv.set(`team_${teamId}_members`, JSON.stringify(teamMemberIds));
     team.memberCount = teamMemberIds.length;
     await kv.set(`team_${teamId}`, JSON.stringify(team));
-
-    await kv.set(`workspace_${workspaceId}_member_${existingUser.id}`, JSON.stringify({
-      role: role || 'member',
-      teamId,
-    }));
   } else if (!wasInWorkspace) {
-    await kv.set(`workspace_${workspaceId}_member_${existingUser.id}`, JSON.stringify({
-      role: role || 'member',
-    }));
+    await workspaceAccess.addWorkspaceMember(workspaceId, existingUser.id, role);
   } else {
     return { error: 'User is already a member of this workspace', status: 400 };
   }
+
+  const effectiveRole = await workspaceAccess.getWorkspaceRole(workspaceId, existingUser.id);
 
   return {
     member: {
@@ -980,7 +732,7 @@ async function addExistingUserToWorkspaceDirect(options: {
       email: existingUser.email || '',
       name: existingUser.user_metadata?.name || name,
       avatar: avatar || existingUser.user_metadata?.avatar,
-      role: role || 'member',
+      role: effectiveRole ?? role,
       inviteStatus: 'accepted',
       ...(teamId ? { teamId } : {}),
     },
@@ -996,7 +748,7 @@ async function addExistingUserToTeamDirect(options: {
     user_metadata?: { name?: string; avatar?: string };
   };
   name: string;
-  role: string;
+  role: workspaceAccess.WorkspaceRole;
   avatar?: string;
 }): Promise<{ member: Record<string, unknown> } | { error: string; status: number }> {
   return addExistingUserToWorkspaceDirect({
@@ -1044,8 +796,10 @@ app.get("/taskzm-database-function/health", (c) => {
 app.post("/taskzm-database-function/signup", async (c) => {
   try {
     const body = await c.req.json();
-    const { password, name, isDemo, avatar } = body;
+    const { password, name, avatar } = body;
     let email: string = body.email;
+    // Demo accounts get Pro and are deleted after a while, so only generated demo addresses count.
+    const isDemo = Boolean(body.isDemo) && DEMO_EMAIL_PATTERN.test(String(email));
 
     if (!email || !password || !name) {
       return c.json({ error: 'Email, password, and name are required' }, 400);
@@ -1370,79 +1124,13 @@ app.get("/taskzm-database-function/user/workspaces", async (c) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
-    console.log(`📦 Getting workspace for user: ${userId}`);
-
-    // Get user's primary workspace
-    let primaryWorkspace = await kv.get(`user_${userId}_workspace`);
-    
-    // If no workspace exists, create one automatically
-    if (!primaryWorkspace) {
-      console.log(`⚠️ User ${userId} has no workspace, creating one automatically`);
-      
-      try {
-        // Get user info for workspace name
-        const supabase = getSupabaseClient();
-        let userName = 'User';
-        try {
-          const { data: userData, error: userError } = await supabase.auth.admin.getUserById(userId);
-          if (userError) {
-            console.warn('Error fetching user data:', userError);
-          } else if (userData?.user?.user_metadata?.name) {
-            userName = userData.user.user_metadata.name;
-          }
-        } catch (userError) {
-          console.warn('Error fetching user metadata, using default name:', userError);
-        }
-        
-        // Create workspace
-        primaryWorkspace = `workspace_${userId}_${Date.now()}`;
-        const membersArray = [userId];
-        
-        // Set all workspace keys atomically
-        try {
-          await Promise.all([
-            kv.set(`user_${userId}_workspace`, primaryWorkspace),
-            kv.set(`workspace_${primaryWorkspace}_owner`, userId),
-            kv.set(`workspace_${primaryWorkspace}_members`, JSON.stringify(membersArray)),
-            kv.set(`workspace_${primaryWorkspace}_name`, `${userName}'s Workspace`),
-          ]);
-          console.log(`✅ Auto-created workspace ${primaryWorkspace} for user ${userId}`);
-        } catch (setError) {
-          console.error('Error setting workspace keys:', setError);
-          throw new Error(`Failed to set workspace keys: ${String(setError)}`);
-        }
-      } catch (createError) {
-        console.error('Error creating workspace:', createError);
-        return c.json({ 
-          error: 'Failed to create workspace',
-          details: String(createError)
-        }, 500);
-      }
-    }
-
-    // Verify workspace exists and has required keys
-    if (!primaryWorkspace) {
-      console.error('Workspace creation failed - primaryWorkspace is still null');
-      return c.json({ error: 'Failed to create workspace' }, 500);
-    }
-
-    // Verify workspace keys exist
-    const owner = await kv.get(`workspace_${primaryWorkspace}_owner`);
-    const name = await kv.get(`workspace_${primaryWorkspace}_name`) || 'My Workspace';
-    
-    if (!owner) {
+    const primaryWorkspace = await ensureUserWorkspace(userId);
+    const workspaces = await workspaceAccess.listUserWorkspaces(userId, primaryWorkspace);
+    if (!workspaces.some((workspace) => workspace.isPrimary)) {
       console.error(`Workspace ${primaryWorkspace} exists but owner key is missing`);
       return c.json({ error: 'Workspace data is incomplete' }, 500);
     }
-
-    console.log(`✅ Returning workspace ${primaryWorkspace} for user ${userId}`);
-    
-    return c.json({ 
-      workspaces: [{
-        id: primaryWorkspace,
-        name
-      }]
-    });
+    return c.json({ workspaces, userId });
   } catch (error) {
     console.error('Error fetching user workspaces:', error);
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -1450,6 +1138,83 @@ app.get("/taskzm-database-function/user/workspaces", async (c) => {
       error: 'Internal server error',
       details: errorMessage
     }, 500);
+  }
+});
+
+async function createAdditionalWorkspace(c: any, userId: string, primaryId: string, requestedName: unknown) {
+  const name = workspaceAccess.normalizeWorkspaceName(requestedName);
+  if (!name) {
+    return c.json({ error: 'Workspace name is required' }, 400);
+  }
+  const subscription = await readStoredSubscription(userId);
+  if (subscription.tier !== 'pro' || subscription.billingPeriod !== 'yearly') {
+    return c.json({ error: 'Multiple workspaces need a Pro Yearly subscription' }, 402);
+  }
+  const owned = (await workspaceAccess.listUserWorkspaces(userId, primaryId)).filter((w) => w.isOwner);
+  if (owned.length >= workspaceAccess.MAX_OWNED_WORKSPACES) {
+    return c.json({ error: `You can have up to ${workspaceAccess.MAX_OWNED_WORKSPACES} workspaces` }, 400);
+  }
+  const workspaceId = await workspaceAccess.createWorkspace(userId, name);
+  return c.json({ workspaceId, workspace: { id: workspaceId, name } });
+}
+
+// Rename a workspace (admins)
+app.put("/taskzm-database-function/workspace/:workspaceId", async (c) => {
+  try {
+    const name = workspaceAccess.normalizeWorkspaceName((await c.req.json()).name);
+    if (!name) {
+      return c.json({ error: 'Workspace name is required' }, 400);
+    }
+    await kv.set(`workspace_${c.req.param('workspaceId')}_name`, name);
+    return c.json({ success: true, name });
+  } catch (error) {
+    console.error('Error renaming workspace:', error);
+    return c.json({ error: getErrorMessage(error) }, 500);
+  }
+});
+
+// Delete an additional workspace (owner only; the primary one goes with the account)
+app.delete("/taskzm-database-function/workspace/:workspaceId", async (c) => {
+  try {
+    const { userId } = await verifyUser(c.req.raw);
+    if (!userId) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const workspaceId = c.req.param('workspaceId');
+    if ((await workspaceAccess.getWorkspaceOwner(workspaceId)) !== userId) {
+      return c.json({ error: 'Only the owner can delete this workspace' }, 403);
+    }
+    if (workspaceId === (await kv.get(`user_${userId}_workspace`))) {
+      return c.json({ error: 'Your main workspace cannot be deleted' }, 400);
+    }
+    await workspaceAccess.deleteWorkspace(workspaceId);
+    return c.json({ success: true });
+  } catch (error) {
+    console.error('Error deleting workspace:', error);
+    return c.json({ error: getErrorMessage(error) }, 500);
+  }
+});
+
+// Leave a workspace someone else owns
+app.post("/taskzm-database-function/workspace/:workspaceId/leave", async (c) => {
+  try {
+    const { userId } = await verifyUser(c.req.raw);
+    if (!userId) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const workspaceId = c.req.param('workspaceId');
+    const access = await workspaceAccess.checkWorkspaceAccess(workspaceId, userId, 'viewer');
+    if (!access.ok) {
+      return c.json({ error: access.error }, access.status);
+    }
+    if ((await workspaceAccess.getWorkspaceOwner(workspaceId)) === userId) {
+      return c.json({ error: 'The owner cannot leave their own workspace' }, 400);
+    }
+    await workspaceAccess.removeWorkspaceMember(workspaceId, userId);
+    return c.json({ success: true });
+  } catch (error) {
+    console.error('Error leaving workspace:', error);
+    return c.json({ error: getErrorMessage(error) }, 500);
   }
 });
 
@@ -1461,8 +1226,13 @@ app.post("/taskzm-database-function/user/workspaces", async (c) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
+    const body = await c.req.json().catch(() => ({}));
+
     // Check if user already has a workspace
     const existingWorkspace = await kv.get(`user_${userId}_workspace`);
+    if (existingWorkspace && body.additional === true) {
+      return await createAdditionalWorkspace(c, userId, String(existingWorkspace), body.name);
+    }
     if (existingWorkspace) {
       // Return existing workspace
       const name = await kv.get(`workspace_${existingWorkspace}_name`) || 'My Workspace';
@@ -1476,8 +1246,6 @@ app.post("/taskzm-database-function/user/workspaces", async (c) => {
     }
 
     // Create new workspace
-    const body = await c.req.json();
-    
     // Get user info to create workspace name
     const supabase = getSupabaseClient();
     const { data: userData } = await supabase.auth.admin.getUserById(userId);
@@ -1532,11 +1300,10 @@ app.get("/taskzm-database-function/activities/:workspaceId", async (c) => {
     }
 
     // Get activities
-    const activitiesData = await kv.getByPrefix(`workspace_${workspaceId}_activity_`);
+    const activitiesData = await kv.getLatestByPrefix(`workspace_${workspaceId}_activity_`, 50);
     const activities = activitiesData
       .map(item => item.value)
-      .sort((a, b) => b.timestamp - a.timestamp)
-      .slice(0, 50); // Limit to 50 most recent
+      .sort((a, b) => b.timestamp - a.timestamp);
 
     return c.json({ activities });
   } catch (error) {
@@ -2145,162 +1912,24 @@ app.delete("/taskzm-database-function/delete-account", async (c) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
-    console.log(`🗑️ Starting account deletion for user: ${userId}`);
-
-    const supabase = getSupabaseClient();
-
-    // 1. Get user's workspace
-    const workspaceId = await kv.get(`user_${userId}_workspace`);
-    
-    if (workspaceId) {
-      console.log(`  📦 Deleting workspace: ${workspaceId}`);
-      
-      // Delete all workspace-related data
-      const allKeys = await kv.getByPrefix(`workspace_${workspaceId}_`);
-      console.log(`  🗑️  Found ${allKeys.length} workspace keys to delete`);
-      
-      let deletedWorkspaceKeys = 0;
-      for (const item of allKeys) {
-        try {
-          await kv.del(item.key);
-          deletedWorkspaceKeys++;
-        } catch (e) {
-          console.warn(`  ⚠️  Failed to delete workspace key ${item.key}: ${e}`);
-        }
-      }
-      
-      // Delete workspace reference
-      try {
-        await kv.del(`user_${userId}_workspace`);
-        deletedWorkspaceKeys++;
-      } catch (e) {
-        console.warn(`  ⚠️  Failed to delete workspace reference: ${e}`);
-      }
-      
-      console.log(`  ✅ Deleted ${deletedWorkspaceKeys}/${allKeys.length + 1} workspace keys`);
+    // Data first: if any of it fails, the login still works and the user can retry.
+    const cleanup = await cleanupUtils.deleteUserData(userId);
+    if (!cleanup.success) {
+      console.error('Account deletion incomplete:', cleanup.errors);
+      return c.json({ error: 'Some account data could not be deleted. Please try again.' }, 500);
     }
 
-    // 2. Delete user-specific data
-    console.log(`  👤 Deleting user data for: ${userId}`);
-    const userKeys = await kv.getByPrefix(`user_${userId}_`);
-    console.log(`  🗑️  Found ${userKeys.length} user keys to delete`);
-    
-    let deletedUserKeys = 0;
-    for (const item of userKeys) {
-      try {
-        await kv.del(item.key);
-        deletedUserKeys++;
-      } catch (e) {
-        console.warn(`  ⚠️  Failed to delete key ${item.key}: ${e}`);
-      }
-    }
-    
-    // Also delete subscription data in the alternative format (user:userId:key)
-    const subscriptionKeys = [
-      `user:${userId}:tier`,
-      `user:${userId}:subscription_status`,
-      `user:${userId}:subscription_store`,
-      `user:${userId}:subscription_start`,
-      `user:${userId}:subscription_expires_at`,
-      `user:${userId}:billing_period`,
-    ];
-    
-    let deletedSubscriptionKeys = 0;
-    for (const key of subscriptionKeys) {
-      try {
-        await kv.del(key);
-        deletedSubscriptionKeys++;
-      } catch (e) {
-        // Subscription keys might not exist - not an error
-      }
-    }
-    
-    console.log(`  ✅ Deleted ${deletedUserKeys}/${userKeys.length} user keys and ${deletedSubscriptionKeys} subscription keys`);
-
-    // 3. Delete calendar tokens if any
-    try {
-      await kv.del(`calendar_tokens_${userId}_google`);
-      await kv.del(`calendar_tokens_${userId}_outlook`);
-      await kv.del(`calendar_tokens_${userId}_apple`);
-      console.log('  ✅ Deleted calendar tokens');
-    } catch (e) {
-      console.log('  ℹ️  No calendar tokens to delete');
-    }
-
-    // 4. Delete tasks from Supabase database
-    try {
-      const { data: membership } = await supabase
-        .from('workspace_members')
-        .select('workspace_id')
-        .eq('user_id', userId)
-        .single();
-
-      if (membership?.workspace_id) {
-        const { error: deleteError } = await supabase
-          .from('tasks')
-          .delete()
-          .eq('workspace_id', membership.workspace_id);
-        
-        if (deleteError) {
-          console.warn('  ⚠️  Failed to delete tasks from database:', deleteError);
-        } else {
-          console.log('  ✅ Deleted tasks from database');
-        }
-
-        // Delete workspace members
-        const { error: membersError } = await supabase
-          .from('workspace_members')
-          .delete()
-          .eq('workspace_id', membership.workspace_id);
-        
-        if (membersError) {
-          console.warn('  ⚠️  Failed to delete workspace members:', membersError);
-        }
-
-        // Delete workspace if user is the only member
-        const { data: remainingMembers } = await supabase
-          .from('workspace_members')
-          .select('id')
-          .eq('workspace_id', membership.workspace_id)
-          .limit(1);
-        
-        if (!remainingMembers || remainingMembers.length === 0) {
-          const { error: workspaceError } = await supabase
-            .from('workspaces')
-            .delete()
-            .eq('id', membership.workspace_id);
-          
-          if (workspaceError) {
-            console.warn('  ⚠️  Failed to delete workspace:', workspaceError);
-          } else {
-            console.log('  ✅ Deleted workspace from database');
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('  ⚠️  Error deleting database records:', e);
-    }
-
-    // 5. Delete the user from Supabase Auth
-    console.log(`  🔐 Deleting user from Supabase Auth: ${userId}`);
-    let authDeleteSuccess = true;
-    const { error: deleteError } = await supabase.auth.admin.deleteUser(userId);
-    
+    // Awards, calendar events, push tokens and profile rows cascade from the auth user.
+    const { error: deleteError } = await getSupabaseClient().auth.admin.deleteUser(userId);
     if (deleteError) {
-      console.error('  ⚠️  Failed to delete user from Auth:', deleteError);
-      authDeleteSuccess = false;
-      // Continue anyway - KV data is already cleaned
-    } else {
-      console.log('  ✅ Deleted user from Supabase Auth');
+      console.error('Failed to delete auth user:', deleteError);
+      return c.json({ error: 'Your data was deleted, but the login could not be removed. Please try again.' }, 500);
     }
 
     return c.json({
       success: true,
       message: 'Account and all associated data deleted successfully',
-      deletedWorkspaceKeys: workspaceId ? deletedWorkspaceKeys : 0,
-      deletedUserKeys,
-      deletedSubscriptionKeys,
-      authDeleted: authDeleteSuccess,
+      deletedKeys: cleanup.deletedKeys,
     });
   } catch (error) {
     console.error('❌ Error deleting account:', error);
@@ -2330,84 +1959,12 @@ app.delete("/taskzm-database-function/cleanup-demo-user", async (c) => {
 
     const supabase = getSupabaseClient();
 
-    // 1. Get user's workspace
-    const workspaceId = await kv.get(`user_${userId}_workspace`);
-    
-    if (workspaceId) {
-      console.log(`  📦 Deleting workspace: ${workspaceId}`);
-      
-      // Delete all workspace-related data
-      const allKeys = await kv.getByPrefix(`workspace_${workspaceId}_`);
-      console.log(`  🗑️  Found ${allKeys.length} workspace keys to delete`);
-      
-      let deletedWorkspaceKeys = 0;
-      for (const item of allKeys) {
-        try {
-          await kv.del(item.key);
-          deletedWorkspaceKeys++;
-        } catch (e) {
-          console.warn(`  ⚠️  Failed to delete workspace key ${item.key}: ${e}`);
-        }
-      }
-      
-      // Delete workspace reference
-      try {
-        await kv.del(`user_${userId}_workspace`);
-        deletedWorkspaceKeys++;
-      } catch (e) {
-        console.warn(`  ⚠️  Failed to delete workspace reference: ${e}`);
-      }
-      
-      console.log(`  ✅ Deleted ${deletedWorkspaceKeys}/${allKeys.length + 1} workspace keys`);
+    const cleanup = await cleanupUtils.deleteUserData(userId);
+    if (!cleanup.success) {
+      console.warn('  ⚠️  Demo data cleanup reported errors:', cleanup.errors);
     }
 
-    // 2. Delete user-specific data (including login timestamp, activity tracking, and subscription data)
-    console.log(`  👤 Deleting user data for: ${userId}`);
-    const userKeys = await kv.getByPrefix(`user_${userId}_`);
-    console.log(`  🗑️  Found ${userKeys.length} user keys to delete`);
-    
-    let deletedUserKeys = 0;
-    for (const item of userKeys) {
-      try {
-        await kv.del(item.key);
-        deletedUserKeys++;
-      } catch (e) {
-        console.warn(`  ⚠️  Failed to delete key ${item.key}: ${e}`);
-      }
-    }
-    
-    // Also delete subscription data in the alternative format (user:userId:key)
-    const subscriptionKeys = [
-      `user:${userId}:tier`,
-      `user:${userId}:subscription_status`,
-      `user:${userId}:subscription_store`,
-      `user:${userId}:subscription_start`,
-      `user:${userId}:subscription_expires_at`,
-      `user:${userId}:billing_period`,
-    ];
-    
-    let deletedSubscriptionKeys = 0;
-    for (const key of subscriptionKeys) {
-      try {
-        await kv.del(key);
-        deletedSubscriptionKeys++;
-      } catch (e) {
-        // Subscription keys might not exist - not an error
-      }
-    }
-    
-    console.log(`  ✅ Deleted ${deletedUserKeys}/${userKeys.length} user keys and ${deletedSubscriptionKeys} subscription keys`);
-
-    // 3. Delete calendar tokens if any
-    try {
-      await kv.del(`calendar_tokens_${userId}_google`);
-      await kv.del(`calendar_tokens_${userId}_outlook`);
-      await kv.del(`calendar_tokens_${userId}_apple`);
-    } catch (e) {
-      console.log('  ℹ️  No calendar tokens to delete');
-    }
-
-    // 4. Delete the user from Supabase Auth
+    // Delete the user from Supabase Auth
     console.log(`  🔐 Deleting user from Supabase Auth: ${userId}`);
     let authDeleteSuccess = true;
     const { error: deleteError } = await supabase.auth.admin.deleteUser(userId);
@@ -2418,7 +1975,7 @@ app.delete("/taskzm-database-function/cleanup-demo-user", async (c) => {
       // Continue anyway - KV data is already cleaned
     }
 
-    // 5. Verify cleanup completion
+    // Verify cleanup completion
     console.log(`  🔍 Verifying cleanup completion...`);
     const verification = await cleanupUtils.verifyUserCleanup(userId);
     
@@ -2446,7 +2003,6 @@ app.delete("/taskzm-database-function/cleanup-demo-user", async (c) => {
       message: cleanupStatus.kvDataCleaned && cleanupStatus.authUserDeleted
         ? 'Demo user and all associated data deleted successfully'
         : 'Demo user cleanup completed with some warnings',
-      deletedWorkspace: workspaceId,
       verification: cleanupStatus,
     });
   } catch (error) {
@@ -2686,66 +2242,7 @@ async function cleanupDemoUser(userId: string): Promise<{
   const errors: string[] = [];
   
   try {
-    // Get user's workspace
-    const workspaceId = await kv.get(`user_${userId}_workspace`);
-    
-    if (workspaceId) {
-      try {
-        // Delete all workspace-related data
-        const allKeys = await kv.getByPrefix(`workspace_${workspaceId}_`);
-        for (const item of allKeys) {
-          try {
-            await kv.del(item.key);
-          } catch (e) {
-            errors.push(`Failed to delete workspace key ${item.key}: ${e}`);
-          }
-        }
-        await kv.del(`user_${userId}_workspace`);
-      } catch (e) {
-        errors.push(`Failed to delete workspace ${workspaceId}: ${e}`);
-      }
-    }
-
-    // Delete user-specific data (including subscription data)
-    try {
-      const userKeys = await kv.getByPrefix(`user_${userId}_`);
-      for (const item of userKeys) {
-        try {
-          await kv.del(item.key);
-        } catch (e) {
-          errors.push(`Failed to delete user key ${item.key}: ${e}`);
-        }
-      }
-      
-      // Also delete subscription data in the alternative format (user:userId:key)
-      const subscriptionKeys = [
-        `user:${userId}:tier`,
-        `user:${userId}:subscription_status`,
-        `user:${userId}:subscription_store`,
-        `user:${userId}:subscription_start`,
-        `user:${userId}:subscription_expires_at`,
-        `user:${userId}:billing_period`,
-      ];
-      
-      for (const key of subscriptionKeys) {
-        try {
-          await kv.del(key);
-        } catch (e) {
-          // Subscription keys might not exist - not an error
-        }
-      }
-    } catch (e) {
-      errors.push(`Failed to delete user data: ${e}`);
-    }
-
-    // Delete calendar tokens
-    try {
-      await kv.del(`calendar_tokens_${userId}_google`);
-      await kv.del(`calendar_tokens_${userId}_outlook`);
-      await kv.del(`calendar_tokens_${userId}_apple`);
-    } catch (e) {
-      // Calendar tokens might not exist - not an error
-    }
+    errors.push(...(await cleanupUtils.deleteUserData(userId)).errors);
 
     // Delete the user from Supabase Auth
     try {
@@ -5118,7 +4615,7 @@ app.post("/taskzm-database-function/admin/set-user-access", async (c) => {
 
     // Update user role if provided
     if (role) {
-      if (!['admin', 'member', 'viewer'].includes(role)) {
+      if (!workspaceAccess.isWorkspaceRole(role)) {
         return c.json({ error: 'Invalid role. Must be: admin, member, or viewer' }, 400);
       }
       
@@ -5250,15 +4747,13 @@ app.post("/taskzm-database-function/team/:workspaceId/invite", async (c) => {
     }
 
     const workspaceId = c.req.param('workspaceId');
-    const { email, name, role, teamId, avatar } = await c.req.json();
+    const { email, name, role = workspaceAccess.DEFAULT_WORKSPACE_ROLE, teamId, avatar } = await c.req.json();
 
     if (!email || !name) {
       return c.json({ error: 'Email and name are required' }, 400);
     }
-
-    const access = await assertWorkspaceMemberOrOwner(workspaceId, userId);
-    if (!access.ok) {
-      return c.json({ error: access.error }, access.status);
+    if (!workspaceAccess.isWorkspaceRole(role)) {
+      return c.json({ error: 'Invalid role' }, 400);
     }
 
     if (teamId) {
@@ -5283,7 +4778,7 @@ app.post("/taskzm-database-function/team/:workspaceId/invite", async (c) => {
             teamId,
             existingUser,
             name,
-            role: role || 'member',
+            role,
             avatar,
           });
           if ('error' in directAdd) {
@@ -5302,7 +4797,7 @@ app.post("/taskzm-database-function/team/:workspaceId/invite", async (c) => {
         workspaceId,
         existingUser,
         name,
-        role: role || 'member',
+        role,
         avatar,
         teamId,
       });
@@ -5320,7 +4815,7 @@ app.post("/taskzm-database-function/team/:workspaceId/invite", async (c) => {
       workspaceId,
       email,
       name,
-      role: role || 'member',
+      role,
       invitedBy: userId,
       teamId,
       avatar,
@@ -5370,21 +4865,14 @@ app.get("/taskzm-database-function/team/:workspaceId/members", async (c) => {
       try {
         const { data: user, error: userError } = await supabase.auth.admin.getUserById(memberId);
         if (!userError && user?.user) {
-          // Get member role (default to 'member' if not set)
-          let memberRole = await kv.get(`workspace_${workspaceId}_member_${memberId}_role`);
-          if (!memberRole) {
-            // If no role set, owner is admin, others are member
-            const owner = await kv.get(`workspace_${workspaceId}_owner`);
-            memberRole = memberId === owner ? 'admin' : 'member';
-            // Save default role
-            await kv.set(`workspace_${workspaceId}_member_${memberId}_role`, memberRole);
-          }
+          const memberRole = await workspaceAccess.getWorkspaceRole(workspaceId, memberId, workspaceOwner);
           
           teamMembers.push({
             id: user.user.id,
             email: user.user.email || '',
             name: user.user.user_metadata?.name || user.user.email?.split('@')[0] || 'Unknown',
             role: memberRole,
+            isOwner: user.user.id === workspaceOwner,
             avatar: user.user.user_metadata?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.user.email || user.user.id}`,
             inviteStatus: 'accepted', // Existing members are accepted
           });
@@ -5445,11 +4933,6 @@ app.delete("/taskzm-database-function/team/:workspaceId/members/:memberId", asyn
     const workspaceId = c.req.param('workspaceId');
     const memberId = c.req.param('memberId');
 
-    const adminAccess = await assertWorkspaceAdminOrOwner(workspaceId, userId);
-    if (!adminAccess.ok) {
-      return c.json({ error: adminAccess.error }, adminAccess.status);
-    }
-
     // Can't remove yourself
     if (memberId === userId) {
       return c.json({ error: 'Cannot remove yourself from workspace' }, 400);
@@ -5462,15 +4945,11 @@ app.delete("/taskzm-database-function/team/:workspaceId/members/:memberId", asyn
       return c.json({ success: true });
     }
 
-    // Remove from members list
-    const members = await getWorkspaceMembers(workspaceId);
-    if (members.includes(memberId)) {
-      const updatedMembers = members.filter((id: string) => id !== memberId);
-      await kv.set(`workspace_${workspaceId}_members`, JSON.stringify(updatedMembers));
-      
-      // Also remove role data
-      await kv.del(`workspace_${workspaceId}_member_${memberId}_role`);
+    if (memberId === (await workspaceAccess.getWorkspaceOwner(workspaceId))) {
+      return c.json({ error: 'The workspace owner cannot be removed' }, 403);
     }
+
+    await workspaceAccess.removeWorkspaceMember(workspaceId, memberId);
 
     return c.json({ success: true });
   } catch (error) {
@@ -5491,13 +4970,8 @@ app.put("/taskzm-database-function/team/:workspaceId/members/:memberId/role", as
     const memberId = c.req.param('memberId');
     const { role } = await c.req.json();
 
-    if (!['admin', 'member', 'viewer'].includes(role)) {
+    if (!workspaceAccess.isWorkspaceRole(role)) {
       return c.json({ error: 'Invalid role' }, 400);
-    }
-
-    const adminAccess = await assertWorkspaceAdminOrOwner(workspaceId, userId);
-    if (!adminAccess.ok) {
-      return c.json({ error: adminAccess.error }, adminAccess.status);
     }
 
     // Pending invitations: update role on the invitation record
@@ -5516,6 +4990,10 @@ app.put("/taskzm-database-function/team/:workspaceId/members/:memberId/role", as
       return c.json({ success: true, role });
     }
     
+    if (memberId === (await workspaceAccess.getWorkspaceOwner(workspaceId))) {
+      return c.json({ error: 'The workspace owner is always an admin' }, 403);
+    }
+
     const members = await getWorkspaceMembers(workspaceId);
     if (!members.includes(memberId)) {
       return c.json({ error: 'Member not found in workspace' }, 404);
@@ -5598,11 +5076,14 @@ app.post("/taskzm-database-function/team/invitations/accept", async (c) => {
       return c.json({ error: 'Invitation has already been processed' }, 400);
     }
 
+    if (!(await workspaceAccess.getWorkspaceOwner(invitation.workspaceId))) {
+      return c.json({ error: 'This workspace no longer exists' }, 404);
+    }
+
     const supabase = getSupabaseClient();
 
     // Check if user already exists
-    const { data: users } = await supabase.auth.admin.listUsers();
-    const existingUser = users?.users.find(u => u.email?.toLowerCase() === invitation.email.toLowerCase());
+    const existingUser = await findUserByEmail(supabase, invitation.email);
 
     let userId: string;
 
@@ -5654,14 +5135,10 @@ app.post("/taskzm-database-function/team/invitations/accept", async (c) => {
 
     // Add user to invited workspace
     const workspaceId = invitation.workspaceId;
-    let members = await getWorkspaceMembers(workspaceId);
-    if (!members.includes(userId)) {
-      members.push(userId);
-      await kv.set(`workspace_${workspaceId}_members`, JSON.stringify(members));
-    }
-
-    // Set member role
-    await kv.set(`workspace_${workspaceId}_member_${userId}_role`, invitation.role);
+    const invitedRole = workspaceAccess.isWorkspaceRole(invitation.role)
+      ? invitation.role
+      : workspaceAccess.DEFAULT_WORKSPACE_ROLE;
+    await workspaceAccess.addWorkspaceMember(workspaceId, userId, invitedRole);
 
     // Add to specific team when invitation was team-scoped
     if (invitation.teamId) {
@@ -5679,11 +5156,6 @@ app.post("/taskzm-database-function/team/invitations/accept", async (c) => {
         invitedTeam.memberCount = teamMemberIds.length;
         await kv.set(`team_${invitedTeamId}`, JSON.stringify(invitedTeam));
       }
-
-      await kv.set(`workspace_${workspaceId}_member_${userId}`, JSON.stringify({
-        role: invitation.role,
-        teamId: invitedTeamId,
-      }));
     }
 
     // Mark invitation as accepted
@@ -5779,7 +5251,7 @@ app.post("/taskzm-database-function/team/:workspaceId/invitations/resend", async
     const workspaceName = await kv.get(`workspace_${workspaceId}_name`);
 
     // Send invitation email
-    const inviteLink = `https://taskzm.com/invite?token=${token}`;
+    const inviteLink = invitationLink(token);
     const emailResult = await emailService.sendInvitationEmail({
       to: invitation.email.toLowerCase(),
       inviterName,
@@ -5803,7 +5275,7 @@ app.post("/taskzm-database-function/team/:workspaceId/invitations/resend", async
         ...invitation,
         token,
       },
-      inviteLink: `https://taskzm.com/invite?token=${token}`,
+      inviteLink: invitationLink(token),
     });
   } catch (error) {
     console.log('Error resending invitation:', error);
@@ -5893,7 +5365,7 @@ app.post("/taskzm-database-function/teams/:workspaceId", async (c) => {
       return c.json({ error: 'Workspace not found' }, 404);
     }
 
-    // Verify user is workspace member (admin check done on frontend)
+    // Verify user is workspace member
     let members = await kv.get(`workspace_${workspaceId}_members`);
     if (typeof members === 'string') {
       try {
@@ -6023,22 +5495,7 @@ app.delete("/taskzm-database-function/teams/:teamId", async (c) => {
 
     const team = typeof teamData === 'string' ? JSON.parse(teamData) : teamData;
 
-    // Verify user has access to workspace (admin check)
     const workspaceId = team.workspaceId;
-    const workspaceOwner = await kv.get(`workspace_${workspaceId}_owner`);
-    let members = await kv.get(`workspace_${workspaceId}_members`);
-    if (typeof members === 'string') {
-      try {
-        members = JSON.parse(members);
-      } catch (e) {
-        members = [workspaceOwner];
-      }
-    }
-    
-    // Only workspace owner or team creator can delete
-    if (workspaceOwner !== userId && team.createdBy !== userId) {
-      return c.json({ error: 'Unauthorized: Only team creator or workspace owner can delete teams' }, 403);
-    }
 
     // Delete team data
     await kv.del(`team_${teamId}`);
@@ -6240,10 +5697,13 @@ app.post("/taskzm-database-function/teams/:teamId/invite", async (c) => {
     }
 
     const teamId = c.req.param('teamId');
-    const { email, name, role, avatar } = await c.req.json();
+    const { email, name, role = workspaceAccess.DEFAULT_WORKSPACE_ROLE, avatar } = await c.req.json();
 
     if (!email || !name) {
       return c.json({ error: 'Email and name are required' }, 400);
+    }
+    if (!workspaceAccess.isWorkspaceRole(role)) {
+      return c.json({ error: 'Invalid role' }, 400);
     }
 
     // Get team info
@@ -6254,11 +5714,6 @@ app.post("/taskzm-database-function/teams/:teamId/invite", async (c) => {
 
     const team = typeof teamData === 'string' ? JSON.parse(teamData) : teamData;
     const workspaceId = team.workspaceId;
-
-    const access = await assertWorkspaceMemberOrOwner(workspaceId, userId);
-    if (!access.ok) {
-      return c.json({ error: access.error }, access.status);
-    }
 
     // Check team member limit
     const teamMembersData = await kv.get(`team_${teamId}_members`);
@@ -6281,7 +5736,7 @@ app.post("/taskzm-database-function/teams/:teamId/invite", async (c) => {
         teamId,
         existingUser: existingMember,
         name,
-        role: role || 'member',
+        role,
         avatar,
       });
       if ('error' in directAdd) {
@@ -6298,7 +5753,7 @@ app.post("/taskzm-database-function/teams/:teamId/invite", async (c) => {
       workspaceId,
       email,
       name,
-      role: role || 'member',
+      role,
       invitedBy: userId,
       teamId,
       avatar,
@@ -6333,11 +5788,6 @@ app.delete("/taskzm-database-function/teams/:teamId/members/:memberId", async (c
     }
     const team = typeof teamData === 'string' ? JSON.parse(teamData) : teamData;
     const workspaceId = team.workspaceId;
-
-    const adminAccess = await assertWorkspaceAdminOrOwner(workspaceId, userId);
-    if (!adminAccess.ok) {
-      return c.json({ error: adminAccess.error }, adminAccess.status);
-    }
 
     if (memberId === userId) {
       return c.json({ error: 'Cannot remove yourself from the team' }, 400);
@@ -6399,7 +5849,7 @@ app.put("/taskzm-database-function/teams/:teamId/members/:memberId/role", async 
     const memberId = c.req.param('memberId');
     const { role } = await c.req.json();
 
-    if (!['admin', 'member', 'viewer'].includes(role)) {
+    if (!workspaceAccess.isWorkspaceRole(role)) {
       return c.json({ error: 'Invalid role' }, 400);
     }
 
@@ -6409,11 +5859,6 @@ app.put("/taskzm-database-function/teams/:teamId/members/:memberId/role", async 
     }
     const team = typeof teamData === 'string' ? JSON.parse(teamData) : teamData;
     const workspaceId = team.workspaceId;
-
-    const adminAccess = await assertWorkspaceAdminOrOwner(workspaceId, userId);
-    if (!adminAccess.ok) {
-      return c.json({ error: adminAccess.error }, adminAccess.status);
-    }
 
     if (memberId.startsWith('pending_')) {
       const token = memberId.replace('pending_', '');
@@ -6434,6 +5879,10 @@ app.put("/taskzm-database-function/teams/:teamId/members/:memberId/role", async 
     const teamMemberIds: string[] = teamMembersData ? JSON.parse(teamMembersData) : [];
     if (!teamMemberIds.includes(memberId)) {
       return c.json({ error: 'Member not found in team' }, 404);
+    }
+
+    if (memberId === (await workspaceAccess.getWorkspaceOwner(workspaceId))) {
+      return c.json({ error: 'The workspace owner is always an admin' }, 403);
     }
 
     await kv.set(`workspace_${workspaceId}_member_${memberId}_role`, role);

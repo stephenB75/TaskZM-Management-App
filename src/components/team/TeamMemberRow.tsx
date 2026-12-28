@@ -100,7 +100,7 @@ export function TeamMemberRow({
       </button>
 
       <div className="flex shrink-0 items-center">
-        {canManageTeam && !isCurrentUser ? (
+        {canManageTeam && !isCurrentUser && !member.isOwner ? (
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
             <DropdownMenuTrigger asChild>
               <Button

@@ -45,6 +45,7 @@ import {
 } from "./ui/tooltip";
 import { useTeam } from "../contexts/TeamContext";
 import { useTasks } from "../contexts/TaskContext";
+import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from "../contexts/AuthContext";
 import { useMobileLayout } from "../hooks/useMobileLayout";
 import { TeamOverviewBar } from "./team/TeamOverviewBar";
@@ -463,23 +464,7 @@ export function TeamPanel() {
   };
 
   // Check if current user is admin
-  const isCurrentUserAdmin = useMemo(() => {
-    if (!currentUser) return false;
-    
-    // First check user's role property (workspace owners have admin role)
-    if (currentUser.role === 'admin') {
-      return true;
-    }
-    
-    if (currentTeamId) {
-      // Check if user is admin in current team
-      const member = currentTeamMembers.find(m => m.id === currentUser.id);
-      return member?.role === 'admin';
-    }
-    // Check legacy workspace team
-    const member = teamMembers.find(m => m.id === currentUser.id);
-    return member?.role === 'admin';
-  }, [currentUser, currentTeamId, currentTeamMembers, teamMembers]);
+  const { canManageTeam: isCurrentUserAdmin } = usePermissions();
 
   const handleCreateTeam = async () => {
     if (!newTeamName.trim()) {

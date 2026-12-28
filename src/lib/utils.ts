@@ -769,6 +769,8 @@ export function clearUserLocalStorage(): void {
         key === 'availableTags' ||
         key === 'hoursSettings' ||
         key === 'rolloverSettings' ||
+        key === 'pending_task_deletes' ||
+        key === 'pending_task_saves' ||
         key === 'ai-settings' ||
         key.startsWith('taskzm_') ||
         key.startsWith('subscription_') ||
@@ -836,7 +838,15 @@ export function getFromLocalStorage<T>(key: string, defaultValue: T, userId?: st
   }
 }
 
+let localStorageFrozen = false;
+
+/** Ignore saves until the page reloads: the open workspace just changed underneath them. */
+export function freezeLocalStorage(): void {
+  localStorageFrozen = true;
+}
+
 export function saveToLocalStorage<T>(key: string, value: T, userId?: string | null): void {
+  if (localStorageFrozen) return;
   try {
     // If userId is provided, store it to track which user's data this is
     if (userId) {

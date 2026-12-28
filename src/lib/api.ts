@@ -1,5 +1,6 @@
 import { publicAnonKey } from '../utils/supabase/info';
 import type { Task, TimeTrackingSession, Activity, Folder, UserAward } from '../types';
+import { applyServerWorkspaces } from './workspace-session';
 import { logger } from './logger';
 import type { Domain } from './domain-types';
 import { supabase } from './supabase-client';
@@ -7,16 +8,6 @@ import { supabase } from './supabase-client';
 import { API_BASE } from './api-base';
 import { TIMING_CONSTANTS } from './timing-constants';
 import { TEAM_PANEL_UI_TEXT } from './team-panel-constants';
-
-/**
- * Terminology validation constants
- */
-const TERMINOLOGY_VALIDATION = {
-  minKeywordLength: 2,
-  minPhraseLength: 3,
-  minVerbLength: 2,
-  minNounLength: 2,
-} as const;
 
 export { API_BASE };
 
@@ -160,6 +151,39 @@ export async function signup(email: string, password: string, name: string) {
 }
 
 // Workspace API
+async function workspaceRequest(path: string, method: string, body?: unknown) {
+  const response = await fetchWithAuthRetry(`${API_BASE}${path}`, {
+    method,
+    headers: getHeaders(),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
+/** Create a workspace besides the one that came with the account (Pro Yearly). */
+export async function createAdditionalWorkspace(name: string): Promise<string> {
+  return (await workspaceRequest('/user/workspaces', 'POST', { name, additional: true })).workspaceId;
+}
+
+export async function renameWorkspace(workspaceId: string, name: string): Promise<void> {
+  await workspaceRequest(`/workspace/${workspaceId}`, 'PUT', { name });
+}
+
+export async function deleteWorkspace(workspaceId: string): Promise<void> {
+  await workspaceRequest(`/workspace/${workspaceId}`, 'DELETE');
+}
+
+export async function leaveWorkspace(workspaceId: string): Promise<void> {
+  await workspaceRequest(`/workspace/${workspaceId}/leave`, 'POST');
+}
+
+/** The open workspace refused us: refresh the list, which opens another one if access is gone. */
+function recheckWorkspaceAccess(): void {
+  getUserWorkspaces().catch((error) => logger.debug('Workspace access check failed:', error));
+}
+
 export async function getUserWorkspaces() {
   try {
     const response = await fetchWithAuthRetry(`${API_BASE}/user/workspaces`, {
@@ -206,7 +230,7 @@ export async function getUserWorkspaces() {
       throw new Error('Invalid workspace response format - expected array of workspaces');
     }
 
-    return data;
+    return { ...data, workspaces: applyServerWorkspaces(data.workspaces, data.userId) };
   } catch (error) {
     logger.error('getUserWorkspaces error:', error);
     // Re-throw with better error message if it's not already an Error
@@ -358,11 +382,13 @@ export async function getTasks(
     // Handle 404 - workspace might not exist yet (not necessarily an error)
     if (response.status === 404) {
       logger.debug('Workspace not found (404) - may need to be created:', workspaceId);
+      recheckWorkspaceAccess();
       return { tasks: [] }; // Return empty array, not an error
     }
 
     // Handle 401/403 - authentication/authorization errors
     if (response.status === 401 || response.status === 403) {
+      if (response.status === 403) recheckWorkspaceAccess();
       const error = new Error('Authentication failed. Please sign in again.');
       logger.error('Authentication error:', { status: response.status, workspaceId });
       return { tasks: [], error };
@@ -1452,84 +1478,6 @@ export async function declineInvitation(workspaceId: string, invitationToken: st
   return response.json();
 }
 
-// Shared Terminology API
-export interface SharedTerminology {
-  keywords: string[];
-  phrases: string[];
-  verbs: string[];
-  nouns: string[];
-}
-
-const EMPTY_TERMINOLOGY: SharedTerminology = { keywords: [], phrases: [], verbs: [], nouns: [] };
-
-/**
- * Fetch shared terminology for all domains in one request (reduces Edge invocations from 4 to 1).
- * Returns { business, home, personal, world }.
- */
-export async function getAllSharedTerminology(): Promise<Record<Exclude<Domain, 'mixed'>, SharedTerminology>> {
-  try {
-    const response = await fetchWithAuthRetry(`${API_BASE}/shared-terminology`, {
-      method: 'GET',
-      headers: getHeaders(),
-      cache: 'no-store',
-    });
-    if (!response.ok) {
-      logger.warn('Failed to fetch all shared terminology:', response.status);
-      return {
-        business: { ...EMPTY_TERMINOLOGY },
-        home: { ...EMPTY_TERMINOLOGY },
-        personal: { ...EMPTY_TERMINOLOGY },
-        world: { ...EMPTY_TERMINOLOGY },
-      };
-    }
-    const data = await response.json();
-    return {
-      business: data.business || EMPTY_TERMINOLOGY,
-      home: data.home || EMPTY_TERMINOLOGY,
-      personal: data.personal || EMPTY_TERMINOLOGY,
-      world: data.world || EMPTY_TERMINOLOGY,
-    };
-  } catch (error) {
-    logger.warn('Error fetching all shared terminology:', error);
-    return {
-      business: { ...EMPTY_TERMINOLOGY },
-      home: { ...EMPTY_TERMINOLOGY },
-      personal: { ...EMPTY_TERMINOLOGY },
-      world: { ...EMPTY_TERMINOLOGY },
-    };
-  }
-}
-
-/**
- * Fetch shared terminology for a domain from the database
- * This includes all user-learned terms that have been shared
- */
-export async function getSharedTerminology(domain: Domain): Promise<SharedTerminology> {
-  try {
-    if (domain === 'mixed') {
-      // Mixed domain doesn't have shared terminology
-      return { keywords: [], phrases: [], verbs: [], nouns: [] };
-    }
-
-    const response = await fetchWithAuthRetry(`${API_BASE}/shared-terminology/${domain}`, {
-      method: 'GET',
-      headers: getHeaders(),
-      cache: 'no-store',
-    });
-
-    if (!response.ok) {
-      logger.warn(`Failed to fetch shared terminology for domain ${domain}:`, response.status);
-      return { keywords: [], phrases: [], verbs: [], nouns: [] };
-    }
-
-    const data = await response.json();
-    return data.terminology || { keywords: [], phrases: [], verbs: [], nouns: [] };
-  } catch (error) {
-    logger.warn('Error fetching shared terminology:', error);
-    return { keywords: [], phrases: [], verbs: [], nouns: [] };
-  }
-}
-
 /**
  * Check if server-side OpenAI is configured (for task description generation).
  * No auth required. Used to show "Server AI: Configured" in Settings and to explain portal usage.
@@ -1610,48 +1558,6 @@ export async function requestEnhancedPlanner(payload: EnhancedPlannerRequest): P
     drafts: Array.isArray(data.drafts) ? data.drafts : [],
     edits: Array.isArray(data.edits) ? data.edits : [],
   };
-}
-
-/**
- * Save new terminology to the shared database
- * This allows all users to benefit from learned terms
- */
-export async function saveSharedTerminology(
-  domain: Domain,
-  keywords: string[] = [],
-  phrases: string[] = [],
-  verbs: string[] = [],
-  nouns: string[] = []
-): Promise<{ success: boolean; saved: number; skipped: number }> {
-  try {
-    if (domain === 'mixed') {
-      return { success: false, saved: 0, skipped: keywords.length + phrases.length + verbs.length + nouns.length };
-    }
-
-    const response = await fetchWithAuthRetry(`${API_BASE}/shared-terminology`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({
-        domain,
-        keywords: keywords.filter(k => k && k.trim().length >= TERMINOLOGY_VALIDATION.minKeywordLength),
-        phrases: phrases.filter(p => p && p.trim().length >= TERMINOLOGY_VALIDATION.minPhraseLength),
-        verbs: verbs.filter(v => v && v.trim().length >= TERMINOLOGY_VALIDATION.minVerbLength),
-        nouns: nouns.filter(n => n && n.trim().length >= TERMINOLOGY_VALIDATION.minNounLength),
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      logger.warn('Failed to save shared terminology:', error);
-      return { success: false, saved: 0, skipped: keywords.length + phrases.length + verbs.length + nouns.length };
-    }
-
-    const data = await response.json();
-    return data;
-  } catch (error) {
-    logger.warn('Error saving shared terminology:', error);
-    return { success: false, saved: 0, skipped: keywords.length + phrases.length + verbs.length + nouns.length };
-  }
 }
 
 /**

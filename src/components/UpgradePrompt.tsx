@@ -29,7 +29,8 @@ interface UpgradePromptProps {
     | "calendarSync"
     | "recurringTasks"
     | "taskDependencies"
-    | "taskTemplates";
+    | "taskTemplates"
+    | "multipleWorkspaces";
 }
 
 const featureConfig = {
@@ -105,14 +106,26 @@ const featureConfig = {
       "Team notifications",
     ],
   },
+  multipleWorkspaces: {
+    iconName: "briefcase",
+    title: "Multiple Workspaces",
+    description:
+      "Keep separate areas of your life apart, each with its own tasks, folders, settings and people. Included with Pro Yearly.",
+    benefits: [
+      "Separate tasks and folders",
+      "Different people in each workspace",
+      "Roles for admins, members and viewers",
+      "Switch from the menu",
+    ],
+  },
   calendarSync: {
     iconName: "calendar",
     title: "Calendar Sync",
     description:
-      "Sync your tasks with Google, Outlook (Coming Soon), and Apple Calendar for a unified view of your schedule.",
+      "Sync your tasks with Google, Outlook, and Apple Calendar for a unified view of your schedule.",
     benefits: [
       "Google Calendar sync",
-      "Outlook Calendar sync (Coming Soon)",
+      "Outlook Calendar sync",
       "Apple Calendar sync",
       "Automatic bidirectional sync",
     ],

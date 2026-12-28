@@ -76,12 +76,55 @@ export const mdel = async (keys: string[]): Promise<void> => {
   }
 };
 
+/** Escape LIKE wildcards so ids containing "_" or "%" match literally. */
+const escapeLike = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
+
+/** The API returns at most this many rows per request. */
+const PAGE_SIZE = 1000;
+
 // Search for key-value pairs by prefix.
 export const getByPrefix = async (prefix: string): Promise<Array<{ key: string; value: any }>> => {
   const supabase = client()
-  const { data, error } = await supabase.from("kv_store_65e6e67f").select("key, value").like("key", prefix + "%");
+  const rows: Array<{ key: string; value: any }> = [];
+  while (true) {
+    let query = supabase.from("kv_store_65e6e67f").select("key, value").like("key", escapeLike(prefix) + "%");
+    if (rows.length > 0) query = query.gt("key", rows[rows.length - 1].key);
+    const { data, error } = await query.order("key").limit(PAGE_SIZE);
+    if (error) {
+      throw new Error(error.message);
+    }
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE_SIZE) return rows;
+  }
+};
+
+/** The `limit` highest keys with the prefix: the newest entries when keys end in a timestamp. */
+export const getLatestByPrefix = async (prefix: string, limit: number): Promise<Array<{ key: string; value: any }>> => {
+  const supabase = client()
+  const { data, error } = await supabase.from("kv_store_65e6e67f").select("key, value")
+    .like("key", escapeLike(prefix) + "%").order("key", { ascending: false }).limit(limit);
   if (error) {
     throw new Error(error.message);
   }
-  return Array.isArray(data) ? data : [];
+  return data ?? [];
+};
+
+/** Deletes every key with the prefix in one statement (getByPrefix needs one request per page). */
+export const delByPrefix = async (prefix: string): Promise<number> => {
+  const supabase = client()
+  const { count, error } = await supabase.from("kv_store_65e6e67f").delete({ count: "exact" }).like("key", escapeLike(prefix) + "%");
+  if (error) {
+    throw new Error(error.message);
+  }
+  return count ?? 0;
+};
+
+/** Lists keys that start with `prefix` and contain `fragment`. */
+export const findKeys = async (prefix: string, fragment: string): Promise<string[]> => {
+  const supabase = client()
+  const { data, error } = await supabase.from("kv_store_65e6e67f").select("key").like("key", `${escapeLike(prefix)}%${escapeLike(fragment)}%`);
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data?.map((d) => d.key) ?? [];
 };

@@ -6,15 +6,15 @@
 /** Apple / Google bundle identifier (must match App Store Connect and capacitor.config). */
 export const MOBILE_APP_ID = 'com.app.taskzm.com';
 
-/** Production web app URL (Railway). Native shells load this when MOBILE_USE_CLOUD_WEB_APP is true. */
+/** Production web app URL (Railway). Used for share links, and as the app's UI when MOBILE_USE_CLOUD_WEB_APP is true. */
 export const MOBILE_PRODUCTION_WEB_URL = 'https://app.taskzm.com';
 
 /**
- * When true, iOS/Android Capacitor WebViews load MOBILE_PRODUCTION_WEB_URL instead of bundled dist/.
- * UI updates ship via git push → Railway; rebuild the native shell only for plugin or native config changes.
- * Set CAPACITOR_USE_BUNDLED_WEB=1 before cap sync to force bundled dist/ (offline dev only).
+ * When false, iOS/Android ship the built UI (dist/) inside the app, which store builds need:
+ * App Review Guidelines 2.5.2 and 4.2 expect a self-contained app, not a wrapper around a website.
+ * When true, the WebView loads MOBILE_PRODUCTION_WEB_URL. Use that for local testing only.
  */
-export const MOBILE_USE_CLOUD_WEB_APP = true;
+export const MOBILE_USE_CLOUD_WEB_APP = false;
 
 /** Apple Developer Team ID (Xcode DEVELOPMENT_TEAM). Used for Universal Links AASA. */
 export const MOBILE_APPLE_TEAM_ID = 'BGGBNMD49N';

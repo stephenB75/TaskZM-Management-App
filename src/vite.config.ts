@@ -1,6 +1,20 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import path from 'path';
+import { LEGAL_PAGES, renderLegalPage } from './lib/legal-content';
+
+/** Writes privacy.html, terms.html and support.html, which server.js serves without the extension. */
+function legalPages(): Plugin {
+  return {
+    name: 'taskzm-legal-pages',
+    apply: 'build',
+    generateBundle() {
+      for (const page of LEGAL_PAGES) {
+        this.emitFile({ type: 'asset', fileName: `${page.slug}.html`, source: renderLegalPage(page) });
+      }
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   // Load env file based on `mode` in the current working directory.
@@ -22,6 +36,7 @@ export default defineConfig(({ mode }) => {
         // Ensure React is properly handled for all dependencies
         jsxRuntime: 'automatic',
       }),
+      legalPages(),
     ],
     optimizeDeps: {
       include: ['react', 'react-dom', 'phosphor-react', 'motion'],
