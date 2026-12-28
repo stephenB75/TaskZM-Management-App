@@ -1,44 +1,21 @@
 # Platform sync — Web, iOS, and Android
 
-## Cloud-first (recommended — no local app server)
+## How updates reach people
 
-TaskZM is designed to run from the cloud on your devices. You do **not** need `npm run dev` or a local build for day-to-day use.
+| Where | What loads the UI | How updates ship |
+|-------|-------------------|------------------|
+| **Browser** | [app.taskzm.com](https://app.taskzm.com) | `git push origin main` (Railway) |
+| **Installed iOS / Android app** | The copy of `dist/` inside the app | A new store build (`npm run mobile:build`, then archive) |
+| **Backend (calendar, auth, roles)** | Supabase Edge Functions | `npm run deploy-functions` |
 
-| Where you use it | What loads the UI | How updates reach you |
-|------------------|-------------------|------------------------|
-| **Phone / tablet browser** | [app.taskzm.com](https://app.taskzm.com) | Automatic after `git push origin main` (Railway) |
-| **Installed iOS / Android app** | Same — native shell opens **app.taskzm.com** in a WebView | Same — reopen the app after Railway deploys |
-| **Backend (calendar, auth, AI)** | Supabase Edge Functions | `npm run deploy-functions` |
+The store apps carry their own UI (`MOBILE_USE_CLOUD_WEB_APP = false` in [`mobile-constants.ts`](../src/lib/mobile-constants.ts)). App Review expects an app to be self-contained, not a window onto a website, and it means a web deploy can never change or break the reviewed app.
 
-Native apps use **cloud WebView mode** (`MOBILE_USE_CLOUD_WEB_APP` in [`mobile-constants.ts`](../src/lib/mobile-constants.ts)): Capacitor sets `server.url` to `https://app.taskzm.com`, so UI fixes ship with Railway only. Rebuild the native shell (TestFlight / Play) only when you change Capacitor plugins, entitlements, or bundle ID.
+Two things follow:
 
-**Your workflow:**
+- A UI fix needs both a web deploy and a new app build.
+- People keep older app builds for a while, so edge function changes must keep working with them.
 
-```bash
-# 1. Ship web + in-app UI (cloud)
-git push origin main                    # Railway → app.taskzm.com (~5–7 min)
-
-# 2. Ship server/calendar fixes
-npm run deploy-functions
-
-# 3. On device — close and reopen the app (or refresh in browser)
-```
-
-**One-time native shell setup** (after changing `capacitor.config.ts` or adding a native plugin):
-
-```bash
-npm run sync:cloud-shell              # cap sync with server.url → production
-cd src && npm run cap:ios             # Archive → TestFlight (or Android Studio)
-```
-
-To force bundled offline UI (rare): `CAPACITOR_USE_BUNDLED_WEB=1 npm run sync:platforms`
-
----
-
-## Bundled mode (legacy — local dist copy)
-
-TaskZM can still bundle `dist/` into the native app (previous default). Only use this if you need fully offline UI.
-
+For quick on-device testing only, set `MOBILE_USE_CLOUD_WEB_APP` to `true` and run `npm run sync:cloud-shell`. `npm run check:release` stops a store build while it is on.
 
 ## Daily workflow (code changes, no store release)
 

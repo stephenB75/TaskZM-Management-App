@@ -1,6 +1,6 @@
-# TaskZM — App Store Listing (v2.0.0)
+# TaskZM — App Store Listing (v2.0.2)
 
-Copy for App Store Connect. Build: `20261015-1` (bump with `npm run bump:build` before upload, then `npm run mobile:build`). See [`MOBILE_RELEASE.md`](MOBILE_RELEASE.md) for the build and submission steps.
+Copy for App Store Connect. Bump the build number with `npm run bump:build` before upload, then run `npm run mobile:build`. See [`MOBILE_RELEASE.md`](MOBILE_RELEASE.md) for the build and submission steps.
 
 ## App information
 
@@ -12,6 +12,8 @@ Copy for App Store Connect. Build: `20261015-1` (bump with `npm run bump:build` 
 | Secondary category | Business |
 | Age rating | 4+ |
 | Bundle ID | `com.app.taskzm.com` |
+| Support URL | `https://app.taskzm.com/support` |
+| Privacy Policy URL | `https://app.taskzm.com/privacy` |
 
 ### Keywords (100 max)
 
@@ -99,11 +101,13 @@ ORGANIZE YOUR WAY
 • Achievements to celebrate your streaks
 
 WORK WITH YOUR TEAM
-• Invite teammates, assign tasks, and share workspaces with role-based access
+• Share a workspace and assign tasks
+• Choose who can manage, edit, or only view
+• Keep separate workspaces for separate projects
 
 WORKS EVERYWHERE
-• Your tasks sync across iPhone, iPad, Android, and the web at app.taskzm.com
-• Light and dark mode, optimized for every screen size including foldables
+• Your tasks sync across iPhone, iPad, and the web at app.taskzm.com
+• Light and dark mode, on every screen size
 
 TASKZM PRO
 Free includes unlimited tasks, custom tags, the Pomodoro timer, and 3 auto-scheduler runs per week. Pro unlocks:
@@ -117,8 +121,8 @@ Pro Yearly adds unlimited calendar connections and recurring tasks, team collabo
 Pro Monthly: $3.99/month. Pro Yearly: $39.99/year.
 Payment is charged to your Apple ID at confirmation of purchase. Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in your Apple ID account settings.
 
-Terms of Use: [TERMS URL]
-Privacy Policy: [PRIVACY URL]
+Terms of Use: https://app.taskzm.com/terms
+Privacy Policy: https://app.taskzm.com/privacy
 ```
 
 ## What's New in 2.0.0
@@ -135,7 +139,8 @@ TaskZM 2.0 — a fresh new look.
 • Face ID app lock fixed
 • Pomodoro timer is easier to find, right inside each task
 • New inclusive profile avatars
-• Better layouts for foldable phones and larger screens
+• Better layouts for larger screens
+• Shared and separate workspaces, with view-only access
 • Smoother sign in and sign up
 • Stability fixes for task creation and syncing
 ```
@@ -143,9 +148,10 @@ TaskZM 2.0 — a fresh new look.
 ## App Review notes
 
 ```
-Sign-in: Reviewers can use the "Try Demo Account" button on the sign-in screen (no credentials needed), or this test account:
+Sign-in: please use this account, which has Pro and sample data:
   Email: [REVIEW EMAIL]
   Password: [REVIEW PASSWORD]
+The "Try Demo Account" button also works, but demo sessions end after 15 minutes and their data is deleted.
 
 Subscriptions: Pro Monthly and Pro Yearly are auto-renewable subscriptions handled via StoreKit (RevenueCat). Open Settings → Subscription to view plans; "Restore Purchases" is on the same screen.
 
@@ -154,25 +160,31 @@ Permissions:
 • Face ID — optional app lock, off by default (Settings → Security).
 • Calendar sync — optional; connects iCloud (CalDAV app-specific password), Google, or Outlook accounts from Settings → Calendar Integrations.
 
-Account deletion: Settings → Account → Delete Account.
+Workspaces: open the menu and tap the workspace name to switch, create, rename, leave or delete a workspace. The review account belongs to a shared workspace.
+
+Enhanced AI planner: off by default. When someone turns it on in Settings, the text they send to the planner and their open tasks go to a third-party AI provider (Groq); the setting explains this before it is enabled.
+
+Account deletion: Settings → Profile → Delete Account.
 ```
 
 ## App Privacy answers
 
-Based on the in-app privacy policy (`src/components/PrivacyPolicyDialog.tsx`). Confirm against production before submitting.
+These match the in-app privacy policy (`src/lib/legal-content.ts`) and `PrivacyInfo.xcprivacy`. Confirm against production before submitting.
 
-- **Data used to track you:** none. No ads and no third-party tracking.
+- **Data used to track you:** none. No ads and no third-party tracking. The website uses Google Tag Manager; the apps do not load it.
 - **Data linked to you, used for app functionality:**
   - Contact info: name and email.
   - User content: tasks, notes, and imported calendar events.
-  - Identifiers: user ID.
+  - Identifiers: user ID, and device ID (the push notification token).
   - Purchases: subscription status.
 - **Diagnostics:** answer yes only if crash or analytics reporting is enabled in production.
 
 ## Before submitting
 
-- [ ] Host Privacy Policy, Terms of Use, and Support pages and replace the `[… URL]` placeholders. Apple requires a working privacy policy URL, and the Terms link is required for subscriptions.
-- [ ] Align the contact email domain: the privacy policy uses `privacy@taskzm.app`, while the app is on `taskzm.com`.
-- [ ] Add the review test account, or confirm the demo account works on the production build.
-- [ ] Confirm prices match the App Store Connect subscription products (defaults in `src/lib/subscription-constants.ts`).
-- [ ] Bump the build number and run `npm run mobile:build`.
+- [ ] Deploy the edge function and the web app, so the server matches the build and `/privacy`, `/terms` and `/support` are live.
+- [ ] Read the privacy policy and terms in `src/lib/legal-content.ts`, and confirm `support@taskzm.app` and `privacy@taskzm.app` receive mail.
+- [ ] Create the review account with Pro, sample tasks and a shared workspace, then fill in the credentials above.
+- [ ] Add the App Privacy answers, the age rating questions and, for the EU, trader status in App Store Connect.
+- [ ] Confirm prices match the App Store Connect subscription products (defaults in `src/lib/subscription-constants.ts`) and submit both subscriptions with the build.
+- [ ] Test Google and Outlook calendar connections on a device. If Outlook is not configured, take it out of the description.
+- [ ] Bump the build number, run `npm run mobile:build`, and archive in Xcode.
