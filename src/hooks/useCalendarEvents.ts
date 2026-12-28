@@ -19,7 +19,7 @@ import { authorizedFetch } from '../lib/api';
 import { resolveCalendarProvidersForFetch, getActiveCalendarProviders, type CalendarProviderKey } from '../lib/calendar-status';
 
 /** Bump when calendar event time/recurrence handling changes (invalidates in-memory cache). */
-const CALENDAR_EVENTS_CACHE_VERSION = 'v10-apple-direct-db-read';
+const CALENDAR_EVENTS_CACHE_VERSION = 'v11-series-exceptions';
 
 export interface CalendarEvent {
   id: string;

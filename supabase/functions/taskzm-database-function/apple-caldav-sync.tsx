@@ -56,6 +56,8 @@ export interface CalendarEvent {
   rrule?: string; // Original RRULE string for recurring events
   recurrenceBaseId?: string; // Links instances to base recurring event
   isRecurring?: boolean; // Flag indicating if this is a recurring event
+  isCancelled?: boolean; // One cancelled date of a series: never stored, only skipped
+  excludedStarts?: string[]; // Original starts the series must skip (deleted, moved or edited dates)
 }
 
 export interface SyncResult {
@@ -890,7 +892,34 @@ function parseVEvent(
     events.push(...parsed);
   }
 
-  return events;
+  return applySeriesExclusions(events);
+}
+
+/**
+ * A changed date arrives as its own VEVENT next to the series, so the series has to skip the original.
+ * The skipped starts travel in the stored rule as EXDATE, which the app reads when it expands the series.
+ */
+function applySeriesExclusions(events: CalendarEvent[]): CalendarEvent[] {
+  const excludedByUid = new Map<string, Set<string>>();
+  for (const event of events) {
+    const baseUid = event.recurrenceBaseId ?? event.uid;
+    const excluded = excludedByUid.get(baseUid) ?? new Set<string>();
+    event.excludedStarts?.forEach((start) => excluded.add(toICalUtcStamp(start)));
+    excludedByUid.set(baseUid, excluded);
+  }
+
+  return events
+    .filter((event) => !event.isCancelled)
+    .map((event) => {
+      const excluded = event.rrule ? excludedByUid.get(event.uid) : undefined;
+      if (!excluded?.size) return event;
+      return { ...event, rrule: `${event.rrule!.trim()};EXDATE=${[...excluded].sort().join(',')}` };
+    });
+}
+
+/** 2026-01-05T14:00:00.000Z → 20260105T140000Z */
+function toICalUtcStamp(iso: string): string {
+  return `${new Date(iso).toISOString().replace(/[-:]/g, '').substring(0, 15)}Z`;
 }
 
 function parseSingleVEvent(
@@ -946,9 +975,11 @@ function parseSingleVEvent(
   const dtstartData = getPropWithParams('DTSTART');
   const dtendData = getPropWithParams('DTEND');
   const rrule = getProp('RRULE');
-  const recurrenceId = getProp('RECURRENCE-ID');
+  const recurrenceIdData = getPropWithParams('RECURRENCE-ID');
+  const recurrenceId = recurrenceIdData?.value;
+  const isCancelled = status?.trim().toUpperCase() === 'CANCELLED';
 
-  if (status?.toUpperCase() === 'CANCELLED') {
+  if (isCancelled && !recurrenceId) {
     return [];
   }
 
@@ -1065,13 +1096,25 @@ function parseSingleVEvent(
     return dateStr;
   };
 
+  // EXDATE can repeat, hold several dates and wrap over lines
+  const getExcludedDates = (): string[] =>
+    [...vevent.replace(/\r?\n[ \t]/g, '').matchAll(/^EXDATE([^:\r\n]*):([^\r\n]*)/gim)].flatMap(
+      ([, params, values]) => {
+        const tzid = params.match(/TZID="?([^":;]+)"?/i)?.[1].trim();
+        return (values.match(/\d{8}(?:T\d{6}Z?)?/g) ?? []).map((value) => parseDate(value, tzid));
+      },
+    );
+
   const parsedDtstart = parseDate(dtstart, dtstartTzid);
   const dtendValue = dtendData?.value || dtstart;
   const dtendTzid = dtendData?.tzid || dtstartTzid;
   
-  // For already-expanded recurring events (server sent RECURRENCE-ID), create unique ID
-  const uid = recurrenceId 
-    ? `${baseUid}_${parsedDtstart.replace(/[-:TZ]/g, '')}`
+  // One changed date of a series shares the series UID, so its original start makes the ID unique
+  const originalStart = recurrenceIdData
+    ? parseDate(recurrenceIdData.value, recurrenceIdData.tzid ?? dtstartTzid)
+    : undefined;
+  const uid = originalStart
+    ? `${baseUid}_${toICalUtcStamp(originalStart)}`
     : baseUid;
 
   // Determine if this is a recurring event
@@ -1090,6 +1133,8 @@ function parseSingleVEvent(
     rrule: isRecurring ? rrule : undefined, // Preserve RRULE for recurring events
     recurrenceBaseId: recurrenceId ? baseUidForRecurrence : undefined, // Link instances to base
     isRecurring: isRecurring, // Flag for recurring events
+    isCancelled,
+    excludedStarts: originalStart ? [originalStart] : getExcludedDates(),
   };
 
   // For recurring events, DO NOT expand during sync
@@ -1249,16 +1294,14 @@ export async function syncCalendarsToDatabase(
       return result;
     }
 
-    // Build map of existing events by external_id (which should match event UID for base events)
-    // For recurring events, external_id should be the base UID
+    // Build map of existing events by external_id (calendar + event UID; changed dates of a series have their own)
     const existingMap = new Map(
       (existingEvents || []).map((e: any) => [e.external_id, e])
     );
     
-    // For fetched events, use base UID for recurring events (same format as external_id)
-    // This ensures we can properly match and detect deletions
+    // Same format as external_id, so we can match and detect deletions
     const fetchedUids = new Set(deduplicatedEvents.map(e =>
-      buildAppleCalendarExternalId(e.calendarHref, e.recurrenceBaseId || e.uid)
+      buildAppleCalendarExternalId(e.calendarHref, e.uid)
     ));
 
     // Build rows and upsert in batches (avoids 170 sequential DB round-trips → edge 546).
@@ -1272,8 +1315,7 @@ export async function syncCalendarsToDatabase(
         continue;
       }
 
-      const matchKey = event.recurrenceBaseId || event.uid;
-      const externalId = buildAppleCalendarExternalId(event.calendarHref, matchKey);
+      const externalId = buildAppleCalendarExternalId(event.calendarHref, event.uid);
       const existing = existingMap.get(externalId);
       if (!existing) {
         result.created++;

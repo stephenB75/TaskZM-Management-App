@@ -20,6 +20,7 @@ const MS_PER_DAY = TIMING_CONSTANTS.timeConversions.daysToMs;
 const DAYS_PER_WEEK = TIMING_CONSTANTS.calendar.daysPerWeek;
 const MAX_RECURRENCE_ITERATIONS = TIMING_CONSTANTS.calendar.maxRecurrenceInterval;
 const MAX_EXPANDED_EVENTS = TIMING_CONSTANTS.calendar.maxOccurrences;
+const EXCLUDED_START_TOLERANCE_MS = 60 * TIMING_CONSTANTS.timeConversions.minutesToMs;
 const DEFAULT_EVENT_DURATION_MS =
   TIMING_CONSTANTS.calendar.defaultEventDurationMinutes *
   TIMING_CONSTANTS.timeConversions.minutesToMs;
@@ -85,6 +86,15 @@ function advanceWeeklyWallClock(
   return addCalendarDays(wall, DAYS_PER_WEEK * interval);
 }
 
+/** Original starts the series must skip, stored in the rule as EXDATE=20260105T140000Z,... */
+function parseExcludedStarts(exDate: string | undefined): number[] {
+  return (exDate ?? '')
+    .split(',')
+    .map((stamp) => stamp.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/))
+    .filter((match): match is RegExpMatchArray => match !== null)
+    .map(([, y, mo, d, h, mi, s]) => Date.UTC(+y, +mo - 1, +d, +h, +mi, +s));
+}
+
 export interface ExpandableCalendarEvent {
   id: string;
   title: string;
@@ -147,6 +157,10 @@ function generateOccurrencesFromMaster(
   const until = parts['UNTIL'];
   const byMonthDay = parts['BYMONTHDAY'] ? parseInt(parts['BYMONTHDAY'], 10) : undefined;
   const byDay = parts['BYDAY'];
+  const excludedStarts = parseExcludedStarts(parts['EXDATE']);
+  // Series repeat daily at most, so an hour of slack only absorbs daylight saving differences.
+  const isExcluded = (instant: Date) =>
+    excludedStarts.some((start) => Math.abs(start - instant.getTime()) <= EXCLUDED_START_TOLERANCE_MS);
 
   const anchorStart = master.recurrenceAnchorStart ?? master.start;
   const anchorEnd = master.recurrenceAnchorEnd ?? master.end;
@@ -215,7 +229,7 @@ function generateOccurrencesFromMaster(
   while (currentInstant <= untilDate && currentInstant <= rangeEnd && iterations < maxIterations) {
     if (occurrences.length >= MAX_EXPANDED_EVENTS) break;
 
-    if (currentInstant >= rangeStart && currentInstant <= rangeEnd) {
+    if (currentInstant >= rangeStart && currentInstant <= rangeEnd && !isExcluded(currentInstant)) {
       const endInstant = new Date(currentInstant.getTime() + duration);
       const stamp = currentInstant.toISOString().replace(/[-:TZ.]/g, '').substring(0, 14);
       occurrences.push({
