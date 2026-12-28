@@ -160,7 +160,7 @@ Permissions:
 • Face ID — optional app lock, off by default (Settings → Security).
 • Calendar sync — optional; connects iCloud (CalDAV app-specific password), Google, or Outlook accounts from Settings → Calendar Integrations.
 
-Workspaces: open the menu and tap the workspace name to switch, create, rename, leave or delete a workspace. The review account belongs to a shared workspace.
+Workspaces: open the menu and tap the workspace name to switch, create, rename, leave or delete a workspace.
 
 Enhanced AI planner: off by default. When someone turns it on in Settings, the text they send to the planner and their open tasks go to a third-party AI provider (Groq); the setting explains this before it is enabled.
 
@@ -183,7 +183,7 @@ These match the in-app privacy policy (`src/lib/legal-content.ts`) and `PrivacyI
 
 - [ ] Deploy the edge function and the web app, so the server matches the build and `/privacy`, `/terms` and `/support` are live.
 - [ ] Read the privacy policy and terms in `src/lib/legal-content.ts`, and confirm `support@taskzm.app` and `privacy@taskzm.app` receive mail.
-- [ ] Create the review account with Pro, sample tasks and a shared workspace, then fill in the credentials above.
+- [ ] Sign in once with the review account, then enter its credentials in App Store Connect only. This repository is public, so never write the password here.
 - [ ] Add the App Privacy answers, the age rating questions and, for the EU, trader status in App Store Connect.
 - [ ] Confirm prices match the App Store Connect subscription products (defaults in `src/lib/subscription-constants.ts`) and submit both subscriptions with the build.
 - [ ] Test Google and Outlook calendar connections on a device. If Outlook is not configured, take it out of the description.
