@@ -43,7 +43,7 @@ import { useAIScheduler, type SchedulePlan } from './hooks/useAIScheduler';
 import { useAwardChecker } from './hooks/useAwardChecker';
 import { useDemoActivity } from './hooks/useDemoActivity';
 import { useMobileLayout } from './hooks/useMobileLayout';
-import { useDualPaneLayout } from './hooks/useDualPaneLayout';
+import { useDualPaneLayout, useSideTabsLayout } from './hooks/useDualPaneLayout';
 import { TIMING_CONSTANTS } from './lib/timing-constants';
 import { NOTIFICATION_OPEN_TASK_EVENT, NOTIFICATIONS_SHEET_OPEN_EVENT } from './lib/notification-constants';
 import { AI_PANEL_UI_TEXT, NAVIGATION_UI_TEXT, PLANNER_COMPOSER_FOCUS_EVENT } from './lib/navigation-constants';
@@ -131,7 +131,11 @@ export default function AppContent() {
     (currentView === 'today' || (currentView === 'dashboard' && mobileView === 'week'));
   const isPlannerTab = currentView === 'today' || currentView === 'dashboard' || currentView === 'ai';
   const dualPaneAvailable = useDualPaneLayout();
-  const showDualPane = shouldUseMobileLayout && dualPaneAvailable && (currentView === 'today' || currentView === 'dashboard');
+  // Sideways, each tab has its own screen: Timeline is the timeline beside the week, Calendar is the whole month.
+  const sideTabs = useSideTabsLayout();
+  const showDualPane =
+    shouldUseMobileLayout &&
+    (sideTabs ? currentView === 'today' : dualPaneAvailable && (currentView === 'today' || currentView === 'dashboard'));
   
   // When mobile layout is shown and user is authenticated, trigger a sync so mobile gets latest tasks from server
   const mobileSyncDoneRef = useRef(false);
@@ -738,7 +742,12 @@ export default function AppContent() {
                     {(showDualPane || currentView === 'today') && (
                       <PlannerTimeline onPlanWithAi={() => setCurrentView('ai')} />
                     )}
-                    {(showDualPane || currentView === 'dashboard') && <PlannerCalendar besideTimeline={showDualPane} />}
+                    {(showDualPane || currentView === 'dashboard') && (
+                      <PlannerCalendar
+                        mode={sideTabs && currentView === 'dashboard' ? 'month' : 'week'}
+                        besideTimeline={showDualPane}
+                      />
+                    )}
                   </div>
                 )}
                 {currentView === 'ai' && <PlannerChat />}

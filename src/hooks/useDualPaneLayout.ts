@@ -1,26 +1,36 @@
 import { useEffect, useState } from 'react';
-import { FOLDABLE_LAYOUT } from '../lib/layout-constants';
+import { FOLDABLE_LAYOUT, SIDE_TABS_QUERY } from '../lib/layout-constants';
 
-function matches(): boolean {
+const DUAL_PANE_QUERIES = [FOLDABLE_LAYOUT.dualPaneQuery, FOLDABLE_LAYOUT.twoSegmentQuery];
+const SIDE_TABS_QUERIES = [SIDE_TABS_QUERY];
+
+function matchesAny(queries: string[]): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return (
-    window.matchMedia(FOLDABLE_LAYOUT.dualPaneQuery).matches ||
-    window.matchMedia(FOLDABLE_LAYOUT.twoSegmentQuery).matches
-  );
+  return queries.some((query) => window.matchMedia(query).matches);
+}
+
+/** Pass a constant list: a new array on each render would subscribe again every time. */
+function useMatchesAny(queries: string[]): boolean {
+  const [matched, setMatched] = useState(() => matchesAny(queries));
+
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const lists = queries.map((query) => window.matchMedia(query));
+    const update = () => setMatched(matchesAny(queries));
+    lists.forEach((mq) => mq.addEventListener?.('change', update));
+    update();
+    return () => lists.forEach((mq) => mq.removeEventListener?.('change', update));
+  }, [queries]);
+
+  return matched;
 }
 
 /** True when the mobile layout has room for two panes (unfolded foldable, spanned dual-screen, tablet portrait). */
 export function useDualPaneLayout(): boolean {
-  const [dualPane, setDualPane] = useState(matches);
+  return useMatchesAny(DUAL_PANE_QUERIES);
+}
 
-  useEffect(() => {
-    if (!window.matchMedia) return;
-    const queries = [FOLDABLE_LAYOUT.dualPaneQuery, FOLDABLE_LAYOUT.twoSegmentQuery].map((q) => window.matchMedia(q));
-    const update = () => setDualPane(matches());
-    queries.forEach((mq) => mq.addEventListener?.('change', update));
-    update();
-    return () => queries.forEach((mq) => mq.removeEventListener?.('change', update));
-  }, []);
-
-  return dualPane;
+/** True when the device is held sideways and the tabs are a rail on the side (iPhone Duo open or closed, phones on their side). */
+export function useSideTabsLayout(): boolean {
+  return useMatchesAny(SIDE_TABS_QUERIES);
 }
