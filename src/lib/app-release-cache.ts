@@ -76,6 +76,9 @@ export async function ensureDeployedReleaseIsCurrent(options: {
   logPrefix?: string;
 }): Promise<boolean> {
   const remote = await fetchDeployedBuildInfo();
+  // Offline or unreachable: nothing newer to load, and the caches are what keeps the app open.
+  if (!remote?.buildNumber) return false;
+
   const stamp = getReleaseStampFromBuildInfo(remote);
   if (!stamp) return false;
 
@@ -100,7 +103,10 @@ export async function ensureDeployedReleaseIsCurrent(options: {
   return true;
 }
 
-/** Browser: fetch Railway build-info before React boot; reload once when deploy is newer. */
+/**
+ * Browser: fetch Railway build-info before React boot; reload once when deploy is newer.
+ * This must stay the only writer of the appVersion key: a second writer with a different stamp reloads the page forever.
+ */
 export async function ensureWebReleaseIsCurrent(): Promise<boolean> {
   if (Capacitor.isNativePlatform()) {
     return false;

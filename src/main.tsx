@@ -6,10 +6,8 @@ import { TIMING_CONSTANTS } from './lib/timing-constants';
 import { logger } from './lib/logger';
 import { checkBrowserAIStatus } from './lib/browser-ai-api';
 import { BROWSER_AI_CONFIG } from './lib/ai-config';
-import { getAppReleaseStamp } from './lib/version';
 import { configureNativeStatusBarOverlay } from './lib/native-status-bar';
 import { initNativeKeyboardHandlers } from './lib/native-keyboard';
-import { purgeAppCachesIfVersionChanged } from './lib/service-worker-update';
 
 // Suppress browser extension errors that are not from our code
 if (typeof window !== 'undefined') {
@@ -501,12 +499,6 @@ if ('serviceWorker' in navigator && import.meta.env.DEV) {
 // Only register in production — dev HMR must not serve stale cached chunks from RUNTIME_CACHE
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative) {
   window.addEventListener('load', async () => {
-    const releaseStamp = getAppReleaseStamp();
-    const didPurgeCaches = await purgeAppCachesIfVersionChanged(releaseStamp);
-    if (didPurgeCaches) {
-      logger.info(`[App] Purged stale caches after release change → ${releaseStamp}`);
-    }
-
     let registration: ServiceWorkerRegistration | null = null;
     try {
       registration = await navigator.serviceWorker.register('/service-worker.js', { 

@@ -7,7 +7,6 @@
 import { toast } from './toast-wrapper';
 import { TIMING_CONSTANTS } from './timing-constants';
 import { NOTIFICATION_STORAGE_KEYS, NOTIFICATION_TOAST_MESSAGES } from './notification-constants';
-import { purgeBrowserAppCaches } from './app-release-cache';
 
 const UPDATE_CHECK_INTERVAL = TIMING_CONSTANTS.serviceWorker.updateCheckInterval;
 const UPDATE_NOTIFICATION_COOLDOWN = TIMING_CONSTANTS.serviceWorker.notificationCooldown;
@@ -212,31 +211,6 @@ function showUpdateAvailableNotification() {
       },
     }
   );
-}
-
-/**
- * When APP_VERSION or BUILD_NUMBER changes, purge Cache Storage and unregister service workers so
- * immutable /assets/* HTTP cache and RUNTIME_CACHE cannot serve stale chunks.
- * Returns true if caches were purged (caller may want a reload on next paint).
- */
-export async function purgeAppCachesIfVersionChanged(releaseStamp: string): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-
-  const versionKey = NOTIFICATION_STORAGE_KEYS.appVersion;
-  const storedVersion = localStorage.getItem(versionKey);
-
-  if (storedVersion === releaseStamp) {
-    return false;
-  }
-
-  localStorage.setItem(versionKey, releaseStamp);
-
-  if (storedVersion == null) {
-    return false;
-  }
-
-  await purgeBrowserAppCaches();
-  return true;
 }
 
 /**
