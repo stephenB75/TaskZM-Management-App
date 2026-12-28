@@ -1042,7 +1042,13 @@ export function useAIScheduler() {
   const generateSchedulePlan = async (
     tasksToSchedule?: Task[],
     dateRange?: { startDate: Date; endDate: Date },
-    options?: { forceCategoryHours?: boolean; shuffle?: boolean; enforceMinimumHours?: boolean }
+    options?: {
+      forceCategoryHours?: boolean;
+      shuffle?: boolean;
+      enforceMinimumHours?: boolean;
+      /** Tasks about to move elsewhere: their current slots count as free. */
+      ignoreTaskIds?: ReadonlySet<string>;
+    }
   ): Promise<ScheduleResult> => {
     // Always log this - critical for debugging AI Duration Estimator
     logger.debug('generateSchedulePlan called', {
@@ -1110,7 +1116,10 @@ export function useAIScheduler() {
     // Pre-populate dailyHours with existing scheduled tasks
     // BUT: If we're rescheduling within a date range, exclude tasks being rescheduled
     // This ensures we don't double-count tasks that are being rescheduled
-    const tasksBeingRescheduled = tasksToSchedule ? new Set(tasksToSchedule.map(t => t.id)) : new Set();
+    const tasksBeingRescheduled = new Set<string>([
+      ...(tasksToSchedule ?? []).map(t => t.id),
+      ...(options?.ignoreTaskIds ?? []),
+    ]);
     
     // IMPORTANT: Use isDateInRecurrence to properly include both recurring and non-recurring tasks
     // This ensures recurring tasks are included for all days they occur on, not just their base scheduledDate

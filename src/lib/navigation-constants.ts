@@ -25,6 +25,8 @@ export const NAVIGATION_UI_TEXT = {
 
 export const AI_PANEL_OPEN_EVENT = 'taskzm-open-ai';
 /** Focus the planner chat composer (desktop chat column). */
+/** Opens the "Reset my day" dialog. */
+export const DAY_RESET_OPEN_EVENT = 'taskzm-day-reset-open';
 export const PLANNER_COMPOSER_FOCUS_EVENT = 'taskzm-planner-focus';
 
 export const AI_PANEL_UI_TEXT = {
@@ -105,7 +107,7 @@ export const MOBILE_HOME_UI_TEXT = {
   unfinishedTitle: 'Still open',
   unfinishedEmpty: 'Nothing unfinished. Completed work stays off this page.',
   unfinishedHint: 'These tasks were not finished. Pick one next step.',
-  statusOverdue: 'Overdue',
+  statusOverdue: 'Still open',
   statusPastSlot: 'Past its time',
   statusRolled: 'Rolled over',
   actionDone: 'Done',
@@ -140,12 +142,34 @@ export const PLANNER_UI_TEXT = {
     nextWeek: 'Next week',
     inWeeks: (weeks: number) => `In ${weeks} weeks`,
     needsTime: 'Needs a time',
-    overdue: 'Overdue',
+    stillOpen: (count: number) => `${count} still open`,
+    resetPrompt: 'Day not going to plan?',
+    resetDay: 'Reset my day',
     later: 'Later',
     planWithAi: 'Auto-schedule',
     empty: 'Your timeline is clear.',
     markDone: (title: string) => `Mark "${title}" done`,
     markOpen: (title: string) => `Mark "${title}" not done`,
+  },
+  dayReset: {
+    title: 'Reset my day',
+    description: 'How much do you have in you today? Nothing changes until you confirm.',
+    levels: { low: 'A little', some: 'Some', plenty: 'Plenty' },
+    capacity: (time: string) => `About ${time}`,
+    planning: 'Finding a gentler plan…',
+    nothing: 'Nothing needs to move. Your day is clear.',
+    today: 'Staying today',
+    later: 'Moving to another day',
+    inbox: 'Waiting in your Inbox',
+    afterDueDate: 'After its due date',
+    cancel: 'Not now',
+    confirm: 'Use this plan',
+    saving: 'Saving…',
+    doneTitle: 'Your day is reset',
+    doneBody: 'Everything else has a place, so you can let it go for today.',
+    undo: 'Undo',
+    close: 'Close',
+    failed: 'That didn’t work. Please try again.',
   },
   calendar: {
     eyebrowWeek: 'This week',
@@ -178,6 +202,7 @@ export const PLANNER_UI_TEXT = {
       'What is on today?',
       'Schedule my inbox',
       'Rebalance my week',
+      'Reset my day',
     ],
     openTask: 'Open task',
     draftsTitle: 'Draft tasks to confirm',
@@ -211,7 +236,7 @@ export const PLANNER_UI_TEXT = {
         withSteps === 0
           ? ''
           : count === 1
-            ? 'It was big, so I broke it into subtasks.'
+            ? 'I broke it into smaller steps.'
             : `${plural(withSteps, 'bigger task')} ${withSteps === 1 ? 'is' : 'are'} broken into subtasks.`,
       ]
         .filter(Boolean)
@@ -240,8 +265,7 @@ export const PLANNER_UI_TEXT = {
     projectReady: (title: string, steps: number) =>
       `Here's "${title}" with ${plural(steps, 'subtask')}. Accept it below and I'll find it time before the deadline.`,
     projectCancelled: "Okay, I've dropped that plan.",
-    taskSteps: (title: string) =>
-      `"${title}" doesn't match a plan I know. What are the steps? List them and I'll add them as subtasks, or say "suggest" for general project steps.`,
+    dayReset: 'Let\'s make today smaller. Pick how much you have in you.',
     notesAdded: (title: string) => `Added that note to "${title}".`,
     enhancedUnavailable: "Enhanced AI isn't reachable right now, so I used the on-device planner.",
     brainDump: ({ tasks, withSteps, notes, duplicates, details = 0 }: { tasks: number; withSteps: number; notes: number; duplicates: number; details?: number }) =>
@@ -286,7 +310,7 @@ export const PLANNER_UI_TEXT = {
     pomodoroDone: (title: string) => `"${title}" is already done. Reopen it first to focus on it.`,
     subtasksAdded: (count: number, title: string) => `Added ${plural(count, 'subtask')} to "${title}".`,
     brokenDown: (steps: string[], title: string) =>
-      `Broke "${title}" into ${plural(steps.length, 'subtask')}: ${steps.join(', ')}.`,
+      `Broke "${title}" into ${plural(steps.length, 'subtask')}: ${steps.join(', ')}. Start with just the first one.`,
     noBreakdown: (title: string) =>
       `"${title}" reads like a single step. To split it, list the steps: "break ${title} into step one, step two".`,
     alreadyBrokenDown: (title: string) => `"${title}" already has those subtasks.`,

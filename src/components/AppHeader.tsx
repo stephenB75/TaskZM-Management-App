@@ -88,7 +88,7 @@ import {
 } from "../lib/layout-constants";
 import { useMobileLayout } from "../hooks/useMobileLayout";
 import { useOrientation } from "../hooks/useOrientation";
-import { getColorWithOpacity, COLOR_TEXT_WHITE, COLOR_BADGE_RED } from "../lib/color-theme";
+import { getColorWithOpacity, THEME_COLOR } from "../lib/color-theme";
 import { NAV_BAR_BADGE_SIZE, NAV_BAR_BADGE_TEXT_SIZE } from "../lib/layout-constants";
 import { NAVIGATION_UI_TEXT } from "../lib/navigation-constants";
 import { NOTIFICATIONS_SHEET_OPEN_EVENT, BADGE_DISPLAY_MAX } from "../lib/notification-constants";
@@ -256,7 +256,6 @@ export function AppHeader({
                 void triggerSelectionHaptic();
                 window.dispatchEvent(new CustomEvent(NOTIFICATIONS_SHEET_OPEN_EVENT));
               }}
-              data-alert={badgeCount > 0 ? "true" : undefined}
               className="taskzm-bell relative inline-flex items-center justify-center bg-transparent text-foreground"
               style={mobileHeaderIconStyle}
             >
@@ -265,8 +264,8 @@ export function AppHeader({
                 <span
                   className="absolute flex items-center justify-center rounded-full font-bold"
                   style={{
-                    color: COLOR_TEXT_WHITE,
-                    backgroundColor: COLOR_BADGE_RED,
+                    color: THEME_COLOR.page,
+                    backgroundColor: THEME_COLOR.text,
                     fontSize: NAV_BAR_BADGE_TEXT_SIZE,
                     width: NAV_BAR_BADGE_SIZE,
                     height: NAV_BAR_BADGE_SIZE,

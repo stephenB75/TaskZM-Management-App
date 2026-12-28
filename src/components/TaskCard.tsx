@@ -271,7 +271,7 @@ export function TaskCard({
               {task.dueDate && (
                 <div className={cn(
                   'flex items-center gap-1',
-                  overdue && task.status !== 'done' ? 'text-red-600' : 'text-gray-600'
+                  overdue && task.status !== 'done' ? 'text-foreground font-medium' : 'text-gray-600'
                 )}>
                   <Icon name="calendar" size={12} weight="duotone" />
                   <span>{formatDate(task.dueDate)}</span>

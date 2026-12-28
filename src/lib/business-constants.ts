@@ -157,7 +157,8 @@ export const AWARD_WEEKEND_COMPLETION_THRESHOLD = 10;
 export const AWARD_PERFECTIONIST_TASK_THRESHOLD = 10;
 export const AWARD_POMODORO_MASTER_THRESHOLD = 250;
 export const AWARD_QUICK_FINISH_MAX_MINUTES = MINUTES_PER_HOUR;
-export const AWARD_STREAK_LOOKBACK_DAYS = 365;
+/** Days off in a row that pause a streak instead of ending it. */
+export const AWARD_STREAK_MAX_REST_DAYS = 2;
 
 // Storage Keys
 export const STORAGE_KEY_POMODORO = 'pomodoro-timers';

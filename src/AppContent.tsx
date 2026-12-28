@@ -25,6 +25,7 @@ import { PlannerChatProvider } from './contexts/PlannerChatContext';
 import { TaskDialog } from './components/TaskDialog';
 import { NativePullToRefresh } from './components/NativePullToRefresh';
 import { RolloverPromptDialog } from './components/RolloverPromptDialog';
+import { ResetDayDialog } from './components/ResetDayDialog';
 import { AIScheduleResultDialog } from './components/AIScheduleResultDialog';
 import { PricingDialog } from './components/PricingDialog';
 import { UpgradePrompt } from './components/UpgradePrompt';
@@ -864,6 +865,7 @@ export default function AppContent() {
       <AwardCelebration />
 
       <RolloverPromptDialog />
+      <ResetDayDialog />
 
       <AppTour
         run={runTour}

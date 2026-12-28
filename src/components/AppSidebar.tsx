@@ -254,7 +254,6 @@ export function AppSidebar({
                   aria-current={active ? "page" : undefined}
                   data-tour={`sidebar-${item.id}`}
                   data-active={active ? "true" : undefined}
-                  data-alert={item.id === "notifications" && badge > 0 ? "true" : undefined}
                   className="planner-rail-btn taskzm-bell"
                   onClick={() => {
                     void triggerSelectionHaptic();

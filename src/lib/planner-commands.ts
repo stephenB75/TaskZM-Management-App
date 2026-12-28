@@ -151,7 +151,10 @@ function matchScore(title: string, ref: string): number {
   const titleWords = new Set(words(a));
   const refWords = words(b);
   if (refWords.length === 0) return 0;
-  const hits = refWords.filter((word) => titleWords.has(word) || [...titleWords].some((t) => t.startsWith(word))).length;
+  const isHit = (word: string) => titleWords.has(word) || [...titleWords].some((t) => t.startsWith(word));
+  const hits = refWords.filter(isHit).length;
+  // Sharing only the opening verb ("Clean kitchen" and "Clean desk") does not make it the same task.
+  if (hits === 1 && titleWords.size > 1 && refWords.length > 1 && isHit(refWords[0]) && words(a)[0].startsWith(refWords[0])) return 0;
   return hits / Math.max(refWords.length, titleWords.size);
 }
 

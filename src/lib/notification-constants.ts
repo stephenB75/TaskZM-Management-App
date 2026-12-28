@@ -115,7 +115,7 @@ export const NOTIFICATION_TOAST_MESSAGES = {
   enabled: 'Notifications enabled',
   permissionDenied: 'Notification permission denied',
   requestFailed: 'Failed to request notification permission',
-  taskSystemAlertsPrompt: 'Get alerts for due and overdue tasks while TaskZM is in the background.',
+  taskSystemAlertsPrompt: 'Get alerts for tasks that are coming up or still open while TaskZM is in the background.',
   taskSystemAlertsEnable: 'Enable alerts',
   permissionDeniedInfo: 'Permission denied',
   permissionDeniedDescription: 'Check the instructions below to enable notifications in your browser settings.',
@@ -123,7 +123,7 @@ export const NOTIFICATION_TOAST_MESSAGES = {
 
 // Browser notification titles and messages
 export const NOTIFICATION_TITLES = {
-  taskOverdue: 'Task Overdue',
+  taskOverdue: 'Still open',
   taskDueSoon: 'Task Due Soon',
   taskDueNow: 'Task Due Now',
   taskUpcoming: 'Upcoming Task',
@@ -135,7 +135,7 @@ export const NOTIFICATION_TITLES = {
 
 // Notification body message templates
 export const NOTIFICATION_MESSAGES = {
-  taskWasDue: (taskTitle: string, dueDate: string) => `${taskTitle} was due ${dueDate}`,
+  taskWasDue: (taskTitle: string, dueDate: string) => `${taskTitle} was planned for ${dueDate}. Move it whenever you're ready.`,
   taskDueIn: (taskTitle: string, timeText: string) => `${taskTitle} is due in ${timeText}`,
   taskDueNow: (taskTitle: string) => `${taskTitle} is due now!`,
   taskUpcoming: (taskTitle: string, timeText: string) => `${taskTitle} is upcoming in ${timeText}`,
@@ -165,7 +165,7 @@ export const NOTIFICATION_PANEL_TEXT = {
   },
   filters: {
     all: 'All',
-    overdue: 'Overdue',
+    overdue: 'Still open',
     dueSoon: 'Due Soon',
     pomodoro: 'Focus',
     award: 'Awards',
@@ -285,7 +285,7 @@ export const NOTIFICATION_POMODORO_ARIA = {
 
 /** Accent colors for notification cards — brand-aligned pastels where possible. */
 export const NOTIFICATION_CARD_ACCENT_COLORS = {
-  taskOverdue: TASK_CARD_PRIORITY_COLORS.urgent.line,
+  taskOverdue: TASK_CARD_PRIORITY_COLORS.medium.line,
   taskDueSoon: TASK_CARD_PRIORITY_COLORS.high.line,
   pomodoroComplete: COLOR_PRIMARY,
   pomodoroBreak: COLOR_PRIMARY,
@@ -299,7 +299,7 @@ export const NOTIFICATION_CARD_ACCENT_COLORS = {
 
 /** Short badge labels shown on notification cards. */
 export const NOTIFICATION_CARD_BADGE_LABELS = {
-  taskOverdue: 'Overdue',
+  taskOverdue: 'Still open',
   taskDueSoon: 'Due soon',
   pomodoroComplete: 'Pomodoro',
   pomodoroBreak: 'Break',
@@ -327,7 +327,7 @@ export const NOTIFICATION_CARD_FOOTER_LABELS = {
 
 /** Footer icon names (Phosphor) per notification type. */
 export const NOTIFICATION_CARD_FOOTER_ICONS = {
-  taskOverdue: 'alert-circle',
+  taskOverdue: 'clock',
   taskDueSoon: 'clock',
   pomodoroComplete: 'timer',
   pomodoroBreak: 'timer',
@@ -365,7 +365,7 @@ export const NOTIFICATION_PANEL = {
 
 export const NOTIFICATION_FILTER_OPTIONS = [
   { id: 'all', label: NOTIFICATION_PANEL_TEXT.filters.all, icon: 'bell' },
-  { id: NOTIFICATION_TYPES.taskOverdue, label: NOTIFICATION_PANEL_TEXT.filters.overdue, icon: 'alert-circle' },
+  { id: NOTIFICATION_TYPES.taskOverdue, label: NOTIFICATION_PANEL_TEXT.filters.overdue, icon: 'clock' },
   { id: NOTIFICATION_TYPES.taskDueSoon, label: NOTIFICATION_PANEL_TEXT.filters.dueSoon, icon: 'clock' },
   { id: NOTIFICATION_TYPES.pomodoroComplete, label: NOTIFICATION_PANEL_TEXT.filters.pomodoro, icon: 'timer' },
   { id: NOTIFICATION_TYPES.awardEarned, label: NOTIFICATION_PANEL_TEXT.filters.award, icon: 'award' },

@@ -67,7 +67,7 @@ export const SETTINGS_PANEL_UI_TEXT = {
       description: 'Connect Google, Apple, or Outlook calendars',
     },
     notifications: {
-      description: 'Due-date reminders and overdue alerts',
+      description: 'Due-date and still-open reminders',
     },
     tags: {
       description: 'Create and manage tags for your tasks',
