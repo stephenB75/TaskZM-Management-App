@@ -1,4 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Icon } from '../Icon';
+import { usePermissions } from '../../hooks/usePermissions';
+import { dayResetCandidates } from '../../lib/day-reset';
 import { useTasks } from '../../contexts/TaskContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
@@ -7,7 +10,7 @@ import taskzmLogoGray from '../../assets/taskzm-wordmark-gray.png';
 import { usePlannerChat } from '../../contexts/PlannerChatContext';
 import { useSheetItem } from '../../hooks/useSheetItem';
 import { isUnfinishedTask, tasksToPlace } from '../../lib/home-task-groups';
-import { PLANNER_UI_TEXT } from '../../lib/navigation-constants';
+import { DAY_RESET_OPEN_EVENT, PLANNER_UI_TEXT } from '../../lib/navigation-constants';
 import { formatPlannedWhen, startOfPlannerWeek } from '../../lib/planner-chat';
 import {
   DAYS_IN_WEEK,
@@ -102,6 +105,9 @@ export function PlannerTimeline({
     () => tasks.filter((task) => task.id !== upNext?.id && isUnfinishedTask(task, now)),
     [tasks, now, upNext],
   );
+  const [showOverdue, setShowOverdue] = useState(false);
+  const { canEditTask } = usePermissions();
+  const canReset = useMemo(() => canEditTask && dayResetCandidates(tasks, now).length > 0, [canEditTask, tasks, now]);
   const needsTime = useMemo(() => tasksToPlace(tasks, overdue), [tasks, overdue]);
   const groups = useMemo(() => {
     const shown = new Set(overdue.map((task) => task.id));
@@ -163,14 +169,37 @@ export function PlannerTimeline({
         )}
 
         <div data-tour="home-agenda">
-          {overdue.length > 0 ? (
+          {overdue.length > 0 || canReset ? (
             <div>
-              <div className="planner-group-label">
-                <span className="planner-eyebrow">{TEXT.overdue}</span>
+              <div className="planner-group-label planner-reset-row">
+                {overdue.length > 0 ? (
+                  <button
+                    type="button"
+                    className="planner-still-open"
+                    aria-expanded={showOverdue}
+                    onClick={() => setShowOverdue((shown) => !shown)}
+                  >
+                    {TEXT.stillOpen(overdue.length)}
+                    <Icon name={showOverdue ? 'chevron-up' : 'chevron-down'} size={PLANNER_LAYOUT.iconXsPx} />
+                  </button>
+                ) : (
+                  <span className="planner-still-open">{TEXT.resetPrompt}</span>
+                )}
+                {canReset ? (
+                  <button
+                    type="button"
+                    className="planner-pill"
+                    onClick={() => window.dispatchEvent(new CustomEvent(DAY_RESET_OPEN_EVENT))}
+                  >
+                    {TEXT.resetDay}
+                  </button>
+                ) : null}
               </div>
-              {overdue.slice(0, PLANNER_TIMELINE_GROUP_LIMIT).map((task) => (
-                <PlannerTaskRow key={task.id} task={task} meta={metaFor(task)} onOpen={() => editor.show(task)} />
-              ))}
+              {showOverdue
+                ? overdue.slice(0, PLANNER_TIMELINE_GROUP_LIMIT).map((task) => (
+                    <PlannerTaskRow key={task.id} task={task} meta={metaFor(task)} onOpen={() => editor.show(task)} />
+                  ))
+                : null}
             </div>
           ) : null}
 

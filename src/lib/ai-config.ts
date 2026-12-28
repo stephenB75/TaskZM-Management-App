@@ -713,6 +713,11 @@ export const DEFAULT_CATEGORY_WORK_WINDOW_HOURS = 8;
  * Priority weights for task sorting
  * Higher weight = higher priority in scheduling
  */
+/** "Reset my day": share of the daily work limit to aim for at each energy level. */
+export const DAY_RESET_CONFIG = {
+  capacityShare: { low: 0.25, some: 0.5, plenty: 1 },
+} as const;
+
 export const PRIORITY_WEIGHTS = {
   urgent: 4,
   high: 3,
@@ -1186,6 +1191,8 @@ export const PLANNER_CHAT_CONFIG = {
   assistantRequestPattern: /^(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+)?(?:help\s+me\s+(?:to\s+|with\s+)?|remind\s+me\s+to\s+|add\s+(?:a\s+)?(?:new\s+)?task\s+(?:to\s+|for\s+)?|create\s+(?:a\s+)?(?:new\s+)?task\s+(?:to\s+|for\s+)?|i\s+need\s+help\s+(?:with\s+)?)/i,
   /** A request only counts as one when this prefix was present; then a trailing "?" is dropped. */
   assistantLeadPattern: /^(?:(?:can|could|would|will)\s+you|please|help\s+me|remind\s+me|i\s+need\s+help)\b/i,
+  /** Opens "Reset my day" from the chat. */
+  dayResetPattern: /^(?:please\s+)?reset\s+(?:my|the)\s+day\b|^(?:my\s+|the\s+)?day\s+(?:fell|has\s+fallen)\s+apart\b/i,
   scheduleInboxPattern: /^(plan|schedule|place)\b.*\b(inbox|unscheduled|open tasks|my tasks)\b/i,
   reschedulePatterns: {
     day: /^(re-?schedule|optimi[sz]e|rebalance|replan)\b.*\b(today|day)\b/i,
@@ -1385,6 +1392,23 @@ export const PLANNER_ANALYSIS_CONFIG = {
   broadScopePattern: /\b(?:whole|entire|full|complete(?:ly)?|all\s+(?:of\s+)?(?:the|my|our)|from\s+scratch|end[-\s]to[-\s]end|overhaul|top\s+to\s+bottom|start\s+to\s+finish)\b/i,
   /** A duration the user gave below this many minutes means the item is a single sitting, so it gets no steps. */
   minMinutesForSteps: 60,
+  /**
+   * Small steps for everyday tasks, used only when the user asks for a breakdown. The first step is
+   * always something that takes a minute or two. Checked in order; the first match wins.
+   */
+  everydaySteps: [
+    { pattern: /\b(?:laundry|washing|clothes)\b/i, steps: ['Gather everything into one pile', 'Start the wash', 'Set a timer to move it to dry', 'Fold and put away one pile at a time'] },
+    { pattern: /\b(?:dishes|dishwasher)\b/i, steps: ['Clear one side of the sink', 'Load or wash the plates and glasses', 'Do the pots and pans', 'Wipe the counter'] },
+    { pattern: /^(?:email|reply|respond|text|message|write\s+back|answer)\b/i, steps: ['Open the message', 'Write a rough two-line answer', 'Read it once and fix it up', 'Send it'] },
+    { pattern: /^(?:call|phone|ring|book|schedule|make)\b|\b(?:appointment|dentist|doctor)\b/i, steps: ['Find the number or booking page', 'Write down what you need to ask', 'Check which times suit you', 'Call or book it', 'Put the details in your calendar'] },
+    { pattern: /^(?:pay)\b|\b(?:bills?|invoice)\b/i, steps: ['Open the bill', 'Check the amount and the date', 'Pay it', 'Save the receipt'] },
+    { pattern: /^(?:renew|apply|register|fill|sign\s+up)\b|\b(?:form|application|passport|licen[cs]e|visa)\b/i, steps: ['Find the official page or form', 'Gather the documents you need', 'Fill in the first section', 'Finish the rest', 'Submit it and save the confirmation'] },
+    { pattern: /\b(?:grocer(?:y|ies)|shopping|supermarket)\b|^(?:buy|order|pick\s+up)\b/i, steps: ['Check what you already have', 'Write a short list', 'Go or place the order', 'Put everything away'] },
+    { pattern: /^(?:cook|bake)\b|\b(?:meal\s+prep|make\s+(?:breakfast|lunch|dinner))\b/i, steps: ['Pick one recipe', 'Get the ingredients out', 'Do the chopping and measuring', 'Cook it', 'Clean up while it cools'] },
+    { pattern: /\b(?:clean|tidy|vacuum|declutter|organi[sz]e|sort)\b/i, steps: ['Set a 10 minute timer', 'Throw away obvious trash', 'Put away things that are out of place', 'Wipe or sweep the main surface', 'Stop there, or set another 10 minutes'] },
+  ] as ReadonlyArray<{ pattern: RegExp; steps: readonly string[] }>,
+  /** Steps for anything the lists do not recognize. */
+  smallSteps: ['Get out or open what you need', 'Work on it for 5 minutes', 'Keep going with the main part', 'Check it over and finish'],
   /** Common bigger tasks and the steps they usually take. Checked in order; the first match wins. */
   templates: [
     {

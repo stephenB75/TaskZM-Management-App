@@ -110,7 +110,6 @@ export const COLOR_BORDER_MEDIUM = '#D1D5DB'; // Medium gray border
 export const COLOR_BORDER_DARK = '#9CA3AF'; // Dark gray border
 
 // Badge/Notification Colors
-export const COLOR_BADGE_RED = '#EF4444'; // Red for badges/notifications
 export const COLOR_BADGE_BLUE = '#3B82F6'; // Blue for badges
 
 // Project Default Color

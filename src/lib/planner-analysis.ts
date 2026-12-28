@@ -171,6 +171,13 @@ export function suggestSubtasks(text: string): SubtaskSuggestion | null {
   return { steps: template.steps.slice(0, CONFIG.maxSubtasks), minutesPerStep: template.minutesPerStep };
 }
 
+/** Steps for a task the user asked to break down. Always returns some, starting with an easy one. */
+export function breakDownSteps(title: string, details = ''): string[] {
+  const everyday = CONFIG.everydaySteps.find((candidate) => candidate.pattern.test(title));
+  const known = suggestSubtasks(title)?.steps ?? everyday?.steps ?? suggestSubtasks(details)?.steps;
+  return [...(known ?? CONFIG.smallSteps)];
+}
+
 /**
  * Steps for an item only when it needs them: quick actions, follow-ups on work already underway, and items
  * the user sized as a single sitting stay one task. With `allowGeneral`, a project that fits no template

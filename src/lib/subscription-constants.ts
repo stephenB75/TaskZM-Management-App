@@ -74,9 +74,9 @@ export const SUBSCRIPTION_UI_TEXT = {
     yearly: "Yearly",
   },
   footer: {
-    message: "All plans include unlimited tasks and seamless calendar integration.",
+    message: "All plans include unlimited tasks.",
     upgradeText: "Upgrade anytime",
-    upgradeDescription: "to unlock automatic scheduling and advanced analytics.",
+    upgradeDescription: "for calendar sync, unlimited auto scheduling and analytics.",
   },
   messages: {
     restoringPurchases: "Restoring purchases...",

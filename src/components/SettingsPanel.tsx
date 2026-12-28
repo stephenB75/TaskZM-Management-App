@@ -1394,7 +1394,7 @@ export function SettingsPanel({ onStartTour }: SettingsPanelProps) {
         >
 
                       <SettingsGroup>
-                        <SettingsLead>Manage notifications for due and overdue tasks</SettingsLead>
+                        <SettingsLead>Manage reminders for tasks that are due or still open</SettingsLead>
 
                         <p className={`${SETTINGS_PANEL_TEXT_SIZES.helper} text-muted-foreground leading-relaxed`}>
                           {NOTIFICATION_PANEL_TEXT.permission.inAppAlwaysAvailable}
@@ -1542,8 +1542,8 @@ export function SettingsPanel({ onStartTour }: SettingsPanelProps) {
                           />
                           <SettingsToggleRow
                             id="notifications-overdue"
-                            label="Overdue Alerts"
-                            description="Notify when tasks become overdue"
+                            label="Still-open Reminders"
+                            description="Remind me when a task passes its planned time"
                             checked={notificationSettings.overdueAlerts}
                             disabled={!notificationSettings.enabled || permission !== 'granted'}
                             onCheckedChange={(checked) => updateNotificationSettings({ overdueAlerts: checked })}

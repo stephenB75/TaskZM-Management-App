@@ -37,13 +37,13 @@ export const PUSH_CONFIG = {
   sentKeyPrefix: 'push_sent_',
   collapseIdMaxBytes: 64,
   titles: {
-    overdue: 'Task Overdue',
+    overdue: 'Still open',
     dueNow: 'Task Due Now',
     upcoming: 'Upcoming Task',
     test: 'TaskZM notifications are on',
   },
   messages: {
-    wasDue: (title: string, date: string) => `${title} was due ${date}`,
+    wasDue: (title: string, date: string) => `${title} was planned for ${date}. Move it whenever you're ready.`,
     dueNow: (title: string) => `${title} is due now!`,
     upcoming: (title: string, timeText: string) => `${title} is upcoming in ${timeText}`,
     minutes: (n: number) => `${n} minutes`,

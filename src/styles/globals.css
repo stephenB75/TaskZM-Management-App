@@ -1238,6 +1238,78 @@ html[data-keyboard-open="true"] .native-hide-with-keyboard {
   gap: 8px;
   padding: 16px 16px 6px;
 }
+.planner-reset-row {
+  padding-top: 10px;
+}
+.planner-still-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  background: transparent;
+  cursor: pointer;
+}
+span.planner-still-open {
+  font-weight: 500;
+  color: var(--muted-foreground);
+  cursor: default;
+}
+.planner-reset-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.planner-reset-levels button {
+  min-height: 60px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--foreground);
+  background: transparent;
+  cursor: pointer;
+}
+.planner-reset-levels button[aria-pressed="true"] {
+  border-color: var(--foreground);
+  background: var(--muted);
+}
+.planner-reset-levels strong,
+.planner-reset-levels small,
+.planner-reset-list strong,
+.planner-reset-list small {
+  display: block;
+}
+.planner-reset-levels strong {
+  font-size: 14px;
+}
+.planner-reset-levels small,
+.planner-reset-list small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.planner-reset-preview {
+  display: grid;
+  gap: 14px;
+  max-height: 45vh;
+  overflow-y: auto;
+  font-size: 14px;
+}
+.planner-reset-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.planner-reset-list strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.planner-reset-list small.planner-reset-note {
+  font-weight: 600;
+  color: var(--foreground);
+}
 .planner-tl-item {
   position: relative;
   display: grid;
@@ -1811,28 +1883,6 @@ html[data-keyboard-open="true"] .native-hide-with-keyboard {
   font-weight: 800;
   color: var(--background);
   background: var(--foreground);
-}
-.taskzm-bell[data-alert="true"] {
-  color: #E11D48;
-}
-.taskzm-bell[data-alert="true"] .planner-rail-badge {
-  color: #FFFFFF;
-  background: #E11D48;
-}
-.taskzm-bell[data-alert="true"] > svg {
-  transform-origin: 50% 10%;
-  animation: taskzm-bell-shake 3.2s ease-in-out infinite;
-}
-@keyframes taskzm-bell-shake {
-  0%, 22%, 100% { transform: rotate(0); }
-  3% { transform: rotate(16deg); }
-  7% { transform: rotate(-14deg); }
-  11% { transform: rotate(10deg); }
-  15% { transform: rotate(-6deg); }
-  19% { transform: rotate(3deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .taskzm-bell[data-alert="true"] > svg { animation: none; }
 }
 .taskzm-nav-icon {
   transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);

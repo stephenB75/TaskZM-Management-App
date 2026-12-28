@@ -8,7 +8,7 @@ import {
   AWARD_PERFECTIONIST_TASK_THRESHOLD,
   AWARD_POMODORO_MASTER_THRESHOLD,
   AWARD_QUICK_FINISH_MAX_MINUTES,
-  AWARD_STREAK_LOOKBACK_DAYS,
+  AWARD_STREAK_MAX_REST_DAYS,
   DAYS_IN_WEEK,
   TWO_WEEKS_DAYS,
   DAYS_IN_MONTH_APPROX,
@@ -100,7 +100,7 @@ export const ALL_AWARDS: Award[] = [
   {
     id: 'streak_3',
     name: 'Building Momentum',
-    description: 'Complete tasks 3 days in a row',
+    description: `Finish tasks on ${AWARD_STREAK_THRESHOLDS.MOMENTUM} days. Rest days are fine`,
     icon: 'flame',
     category: 'streak',
     requirement: AWARD_STREAK_THRESHOLDS.MOMENTUM,
@@ -110,7 +110,7 @@ export const ALL_AWARDS: Award[] = [
   {
     id: 'streak_7',
     name: 'Week Warrior',
-    description: `Complete tasks ${DAYS_IN_WEEK} days in a row`,
+    description: `Finish tasks on ${DAYS_IN_WEEK} days. Rest days are fine`,
     icon: 'trending-up',
     category: 'streak',
     requirement: AWARD_STREAK_THRESHOLDS.WEEK,
@@ -120,7 +120,7 @@ export const ALL_AWARDS: Award[] = [
   {
     id: 'streak_14',
     name: 'Fortnight Focus',
-    description: `Complete tasks ${TWO_WEEKS_DAYS} days in a row`,
+    description: `Finish tasks on ${TWO_WEEKS_DAYS} days. Rest days are fine`,
     icon: 'activity',
     category: 'streak',
     requirement: AWARD_STREAK_THRESHOLDS.FORTNIGHT,
@@ -130,7 +130,7 @@ export const ALL_AWARDS: Award[] = [
   {
     id: 'streak_30',
     name: 'Unstoppable Force',
-    description: `Complete tasks ${DAYS_IN_MONTH_APPROX} days in a row`,
+    description: `Finish tasks on ${DAYS_IN_MONTH_APPROX} days. Rest days are fine`,
     icon: 'award',
     category: 'streak',
     requirement: AWARD_STREAK_THRESHOLDS.MONTH,
@@ -140,7 +140,7 @@ export const ALL_AWARDS: Award[] = [
   {
     id: 'streak_90',
     name: 'Quarter Champion',
-    description: `Complete tasks ${AWARD_STREAK_THRESHOLDS.QUARTER} days in a row`,
+    description: `Finish tasks on ${AWARD_STREAK_THRESHOLDS.QUARTER} days. Rest days are fine`,
     icon: 'flame',
     category: 'streak',
     requirement: AWARD_STREAK_THRESHOLDS.QUARTER,
@@ -150,7 +150,7 @@ export const ALL_AWARDS: Award[] = [
   {
     id: 'streak_365',
     name: 'Year of Focus',
-    description: `Complete tasks ${AWARD_STREAK_THRESHOLDS.YEAR} days in a row`,
+    description: `Finish tasks on ${AWARD_STREAK_THRESHOLDS.YEAR} days. Rest days are fine`,
     icon: 'crown',
     category: 'streak',
     requirement: AWARD_STREAK_THRESHOLDS.YEAR,
@@ -263,34 +263,22 @@ export function getCompletedTasks(tasks: Task[]): Task[] {
   return tasks.filter((t) => t.status === 'done');
 }
 
+/** Days with a finished task in the current run. Short breaks pause the run; they don't count and don't reset it. */
 export function getCurrentCompletionStreak(tasks: Task[]): number {
-  const completedTasks = tasks
-    .filter((t) => t.completedAt)
-    .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
-
-  if (completedTasks.length === 0) return 0;
-
-  let streak = 0;
-  const currentDate = new Date();
-  currentDate.setHours(0, 0, 0, 0);
-
-  for (let i = 0; i < AWARD_STREAK_LOOKBACK_DAYS; i++) {
-    const dayTasks = completedTasks.filter((t) => {
-      const completedDate = new Date(t.completedAt!);
-      completedDate.setHours(0, 0, 0, 0);
-      return completedDate.getTime() === currentDate.getTime();
-    });
-
-    if (dayTasks.length > 0) {
+  const activeDays = new Set(tasks.filter((t) => t.completedAt).map((t) => new Date(t.completedAt!).toDateString()));
+  const day = new Date();
+  // Today isn't over yet, so an empty today is not a rest day.
+  let streak = activeDays.has(day.toDateString()) ? 1 : 0;
+  let restDays = 0;
+  while (restDays <= AWARD_STREAK_MAX_REST_DAYS) {
+    day.setDate(day.getDate() - 1);
+    if (activeDays.has(day.toDateString())) {
       streak++;
-      currentDate.setDate(currentDate.getDate() - 1);
-    } else if (i === 0) {
-      currentDate.setDate(currentDate.getDate() - 1);
+      restDays = 0;
     } else {
-      break;
+      restDays++;
     }
   }
-
   return streak;
 }
 

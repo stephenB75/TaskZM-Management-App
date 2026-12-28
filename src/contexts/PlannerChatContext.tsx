@@ -9,7 +9,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { useAIScheduler, type ScheduleResult } from '../hooks/useAIScheduler';
 import { hasReachedLimit, incrementAIUsage } from '../lib/ai-scheduler-usage';
 import { PLANNER_CHAT_CONFIG, PLANNER_ENHANCED_CONFIG, PLANNER_PROJECT_CONFIG } from '../lib/ai-config';
-import { PLANNER_UI_TEXT, type PlannerRescheduleRange } from '../lib/navigation-constants';
+import { DAY_RESET_OPEN_EVENT, PLANNER_UI_TEXT, type PlannerRescheduleRange } from '../lib/navigation-constants';
 import {
   detectPlannerIntent,
   draftToTask,
@@ -41,8 +41,10 @@ import {
   type PlannerCommand,
 } from '../lib/planner-commands';
 import { getCategoryFromTags } from '../lib/ai-config';
+import { dayResetCandidates, splitDay, type DayEnergy, type DayResetPlan } from '../lib/day-reset';
+import { getActiveWorkspace } from '../lib/workspace-session';
 import { describeCategoryHours, fitsForcedCategoryHours } from '../lib/category-hours-utils';
-import { cleanSteps, estimateWithSubtasks, suggestSubtasks, taskTitleKey } from '../lib/planner-analysis';
+import { breakDownSteps, cleanSteps, estimateWithSubtasks, taskTitleKey } from '../lib/planner-analysis';
 import { requestEnhancedPlanner, type EnhancedPlannerDraft, type EnhancedPlannerEdit } from '../lib/api';
 import {
   MILLISECONDS_PER_MINUTE,
@@ -78,6 +80,11 @@ interface PlannerChatValue {
   skipAll: () => void;
   scheduleInbox: () => Promise<void>;
   reschedule: (range: PlannerRescheduleRange) => Promise<void>;
+  /** Preview a lighter day. Changes nothing. */
+  planDayReset: (energy: DayEnergy) => Promise<DayResetPlan>;
+  applyDayReset: (plan: DayResetPlan) => Promise<void>;
+  /** Put every task back where it was before the reset. */
+  undoDayReset: (plan: DayResetPlan) => Promise<void>;
   clear: () => void;
 }
 
@@ -86,8 +93,7 @@ const PlannerChatContext = createContext<PlannerChatValue | null>(null);
 /** A question the planner asked; the next reply answers it unless it reads like a new command. */
 type PlannerPending =
   | { kind: 'projectScope'; draft: PlannerDraft; suggested: string[]; askDeadline: boolean }
-  | { kind: 'projectDeadline'; draft: PlannerDraft }
-  | { kind: 'taskSteps'; taskId: string };
+  | { kind: 'projectDeadline'; draft: PlannerDraft };
 
 interface StoredChat {
   messages: PlannerMessage[];
@@ -103,7 +109,8 @@ function readStoredChat(key: string): StoredChat {
     return {
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
       drafts: Array.isArray(parsed.drafts) ? parsed.drafts : [],
-      pending: parsed.pending ?? null,
+      // Older versions stored question kinds that no longer exist.
+      pending: parsed.pending?.draft ? parsed.pending : null,
     };
   } catch {
     return { messages: [], drafts: [] };
@@ -409,6 +416,76 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     ].filter(Boolean).join(' ')));
   }), [getScheduledTasksForDay, getScheduledTasksForMonth, getScheduledTasksForWeek, hasFeature, rescheduleDay, rescheduleMonth, rescheduleWeek, run, say]);
 
+  const planDayReset = useCallback(async (energy: DayEnergy): Promise<DayResetPlan> => {
+    const now = new Date();
+    const all = tasksRef.current;
+    // In someone else's workspace, only the user's own tasks move (same rule as rollover).
+    const isShared = getActiveWorkspace()?.isOwner === false;
+    const candidates = dayResetCandidates(all, now).filter(
+      (task) => !isShared || task.createdBy === user?.id || Boolean(user?.id && task.assignedTo?.includes(user.id)),
+    );
+    const canPlace = canAutoSchedule();
+    const split = splitDay(candidates, all, energy, aiSettings.maxHoursPerDay, now, canPlace);
+    const slots = new Map<string, Date>();
+    const moving = [...split.place, ...split.later];
+    const usedScheduler = moving.length > 0 && canPlace;
+    if (usedScheduler) {
+      const options = { forceCategoryHours: true, ignoreTaskIds: new Set(moving.map((task) => task.id)) };
+      const findSlots = async (group: Task[], range: { startDate: Date; endDate: Date }) => {
+        if (group.length === 0) return;
+        const result = await generateSchedulePlan(group.map((task) => ({ ...task, scheduledDate: null })), range, options);
+        result.scheduled.forEach(({ task, scheduledDate }) => {
+          if (scheduledDate > now) slots.set(task.id, scheduledDate);
+        });
+      };
+      const window = plannerScheduleWindow(now);
+      await findSlots(split.place, { startDate: window.startDate, endDate: endOfDay(now) });
+      const tomorrow = new Date(window.startDate);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      await findSlots(moving.filter((task) => !slots.has(task.id)), { startDate: tomorrow, endDate: window.endDate });
+    }
+
+    const plan: DayResetPlan = {
+      energy,
+      today: split.keep.map((task) => ({ task, to: new Date(task.scheduledDate as string) })),
+      later: [],
+      inbox: [],
+      usedScheduler,
+    };
+    for (const task of moving) {
+      const to = slots.get(task.id) ?? null;
+      const group = !to ? plan.inbox : to <= endOfDay(now) ? plan.today : plan.later;
+      group.push({ task, to });
+    }
+    const byTime = (a: { to: Date | null }, b: { to: Date | null }) => (a.to?.getTime() ?? 0) - (b.to?.getTime() ?? 0);
+    plan.today.sort(byTime);
+    plan.later.sort(byTime);
+    return plan;
+  }, [aiSettings.maxHoursPerDay, canAutoSchedule, generateSchedulePlan, user?.id]);
+
+  /** Save new times, skipping tasks finished or deleted since the preview. */
+  const saveTimes = useCallback(async (changes: { task: Task; scheduledDate: string | null }[]) => {
+    for (const { task, scheduledDate } of changes) {
+      const current = tasksRef.current.find((item) => item.id === task.id);
+      if (!current || !isOpenTask(current) || current.scheduledDate === scheduledDate) continue;
+      await updateTask(task.id, { scheduledDate });
+    }
+  }, [updateTask]);
+
+  const applyDayReset = useCallback(async (plan: DayResetPlan) => {
+    if (plan.usedScheduler) countUsage();
+    await saveTimes([...plan.today, ...plan.later, ...plan.inbox].map(({ task, to }) => ({
+      task,
+      // Kept tasks hold their stored value, so an unchanged time is not saved again.
+      scheduledDate: to && task.scheduledDate && to.getTime() === new Date(task.scheduledDate).getTime()
+        ? task.scheduledDate
+        : to?.toISOString() ?? null,
+    })));
+  }, [countUsage, saveTimes]);
+
+  const undoDayReset = useCallback((plan: DayResetPlan) => saveTimes(
+    [...plan.today, ...plan.later, ...plan.inbox].map(({ task }) => ({ task, scheduledDate: task.scheduledDate })),
+  ), [saveTimes]);
 
   /** Run a command on an existing task. Returns false when the message should be handled another way. */
   const runCommand = useCallback(async (command: PlannerCommand, fallsBackToRange: boolean, resolved?: Task): Promise<boolean> => {
@@ -516,14 +593,8 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
         return true;
       }
       case 'breakDown': {
-        const suggestion = suggestSubtasks(`${task.title} ${task.description ?? ''}`);
-        if (!suggestion) {
-          setPending({ kind: 'taskSteps', taskId: task.id });
-          reply(replies.taskSteps(task.title), task.id);
-          return true;
-        }
         const existing = new Set(task.subtasks.map((item) => item.title.trim().toLowerCase()));
-        const steps = suggestion.steps.filter((step) => !existing.has(step.toLowerCase()));
+        const steps = breakDownSteps(task.title, task.description ?? '').filter((step) => !existing.has(step.toLowerCase()));
         if (steps.length === 0) return reply(replies.alreadyBrokenDown(task.title), task.id), true;
         const now = new Date().toISOString();
         const added = steps.map((title): Subtask => ({ id: generateId(), title, completed: false, createdAt: now }));
@@ -596,7 +667,7 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
       default:
         return false;
     }
-  }, [addAvailableTag, addTask, availableTags, canAssignTask, canAutoSchedule, canCreateTask, canEditTask, countUsage, generateSchedulePlan, hasFeature, hoursSettings, say, setPending, startTimer, teamMembers, updateTask, user?.id, user?.name]);
+  }, [addAvailableTag, addTask, availableTags, canAssignTask, canAutoSchedule, canCreateTask, canEditTask, countUsage, generateSchedulePlan, hasFeature, hoursSettings, say, startTimer, teamMembers, updateTask, user?.id, user?.name]);
 
   const addDrafts = useCallback((drafts: PlannerDraft[]) => {
     const { replies } = PLANNER_UI_TEXT;
@@ -637,21 +708,6 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     }
 
     const wantsSuggestion = project.suggestPattern.test(text);
-    if (pending.kind === 'taskSteps') {
-      const task = tasksRef.current.find((item) => item.id === pending.taskId);
-      setPending(null);
-      if (!task) return say(message('planner', replies.taskNotFound(text)));
-      const steps = cleanSteps(wantsSuggestion ? [...project.generalSteps] : splitList(text), task.title)
-        .filter((step) => !task.subtasks.some((item) => taskTitleKey(item.title) === taskTitleKey(step)));
-      if (steps.length === 0) return say(message('planner', replies.alreadyBrokenDown(task.title), task.id));
-      if (!canEditTask) return say(message('planner', replies.noPermission));
-      const now = new Date().toISOString();
-      const added = steps.map((title): Subtask => ({ id: generateId(), title, completed: false, createdAt: now }));
-      await updateTask(task.id, { subtasks: [...task.subtasks, ...added] });
-      lastTaskIdRef.current = task.id;
-      return say(message('planner', replies.subtasksAdded(added.length, task.title), task.id));
-    }
-
     const listed = wantsSuggestion
       ? pending.suggested.length > 0 ? pending.suggested : [...project.generalSteps]
       : splitList(text);
@@ -739,6 +795,13 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
       return;
     }
 
+    if (canEditTask && PLANNER_CHAT_CONFIG.dayResetPattern.test(trimmed)) {
+      setPending(null);
+      say(message('planner', replies.dayReset));
+      window.dispatchEvent(new CustomEvent(DAY_RESET_OPEN_EVENT));
+      return;
+    }
+
     const request = stripAssistantRequest(trimmed);
     const intent = detectPlannerIntent(request);
     const command = intent.kind === 'scheduleInbox' ? null : parsePlannerCommand(request);
@@ -798,9 +861,13 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
       say(message('planner', parsed.skipped > 0 ? replies.contextOnly : replies.nothingFound));
       return;
     }
-    addDrafts(drafts);
+    addDrafts(
+      command?.kind === 'breakDown'
+        ? drafts.map((draft) => (draft.subtasks?.length ? draft : { ...draft, subtasks: breakDownSteps(draft.title) }))
+        : drafts,
+    );
     if (parsed.skipped > 0) say(message('planner', replies.skippedContext(parsed.skipped)));
-  }, [addDrafts, aiSettings.enhancedPlannerEnabled, answerPending, reschedule, run, runCommand, runEnhanced, say, scheduleInbox, setPending, withoutExisting]);
+  }, [addDrafts, aiSettings.enhancedPlannerEnabled, answerPending, canEditTask, reschedule, run, runCommand, runEnhanced, say, scheduleInbox, setPending, withoutExisting]);
 
   // Brain dumps only ever create drafts; they never run commands or edit existing tasks.
   const analyzeContext = useCallback((text: string) => {
@@ -862,8 +929,11 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     skipAll,
     scheduleInbox,
     reschedule,
+    planDayReset,
+    applyDayReset,
+    undoDayReset,
     clear,
-  }), [state, busy, send, analyzeContext, acceptDraft, skipDraft, acceptAll, skipAll, scheduleInbox, reschedule, clear]);
+  }), [state, busy, send, analyzeContext, acceptDraft, skipDraft, acceptAll, skipAll, scheduleInbox, reschedule, planDayReset, applyDayReset, undoDayReset, clear]);
 
   return <PlannerChatContext.Provider value={value}>{children}</PlannerChatContext.Provider>;
 }

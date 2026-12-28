@@ -27,7 +27,7 @@ export const APP_TOUR_SIDEBAR_ITEMS = [
     id: 'notifications',
     label: NAVIGATION_UI_TEXT.notifications,
     description:
-      'Due-soon, overdue, and system alerts. Badge counts show how many need attention, and you can clear them in one tap.',
+      'Due-soon, still-open, and system alerts. Badge counts show how many need attention, and you can clear them in one tap.',
   },
   {
     id: 'inbox',
@@ -111,7 +111,7 @@ export const APP_TOUR_SETTINGS_SECTIONS = [
     id: 'notifications',
     title: 'Notifications',
     description: SETTINGS_PANEL_UI_TEXT.sections.notifications.description,
-    detail: 'Configure due-soon reminders and overdue alerts.',
+    detail: 'Configure due-soon and still-open reminders.',
   },
   {
     id: 'tags',

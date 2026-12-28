@@ -195,7 +195,7 @@ export const ANALYTICS_METRIC_TITLES = {
   completedThisWeek: (count: number) => `${count} completed`,
   completionRateSuffix: " rate",
   onTime: "On time",
-  onTimeSubtitle: (overdue: number) => (overdue === 0 ? "Nothing overdue" : `${overdue} overdue now`),
+  onTimeSubtitle: (overdue: number) => (overdue === 0 ? "Nothing waiting" : `${overdue} still open`),
   estimateAccuracy: "Estimate accuracy",
   estimateAccuracySubtitle: (count: number, overrunPercent: number) =>
     count === 0
