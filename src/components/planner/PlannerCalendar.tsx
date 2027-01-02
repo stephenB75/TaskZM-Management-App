@@ -19,6 +19,7 @@ import {
   PLANNER_GRID_START_HOUR,
 } from '../../lib/business-constants';
 import { formatHourLabel, formatTimeAMPM, getDateString, parseCalendarEventTime } from '../../lib/utils';
+import { titleWithProject } from '../../lib/mini-project';
 import { startOfPlannerWeek } from '../../lib/planner-chat';
 import { revealTaskAboveDialog } from '../../lib/reveal-editing-task';
 import { triggerSelectionHaptic } from '../../lib/native-haptics';
@@ -250,7 +251,7 @@ function WeekTaskBlock({ block, onOpen }: { block: PositionedBlock; onOpen: () =
       data-done={task.status === 'done' ? 'true' : undefined}
       data-dragging={isDragging ? 'true' : undefined}
       data-compact={block.height < PLANNER_LAYOUT.blockCompactMaxPx ? 'true' : undefined}
-      title={task.title}
+      title={titleWithProject(task)}
       onClick={onOpen}
       {...listeners}
       {...attributes}

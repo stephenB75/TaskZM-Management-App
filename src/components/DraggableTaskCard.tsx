@@ -75,6 +75,7 @@ import {
   TASK_CARD_BORDERS,
 } from "../lib/task-card-constants";
 import { COLOR_PASTEL_LAVENDER, COLOR_BACKGROUND_WHITE, COLOR_BACKGROUND_LIGHT, getColorWithOpacity } from "../lib/color-theme";
+import { miniProjectLabel } from "../lib/mini-project";
 import { getTaskMinutes } from "../lib/daily-hours-utils";
 import { MINUTES_PER_HOUR, RECURRENCE_OCCURRENCE_ID_SUFFIX_COMPLETED, RECURRENCE_OCCURRENCE_ID_SUFFIX_SUBTASKS, RECURRENCE_SERIES_OCCURRENCE_SEPARATOR } from "../lib/business-constants";
 import { COLOR_PRIMARY, COLOR_BACKGROUND_TRANSPARENT, COLOR_TEXT_WHITE } from "../lib/color-theme";
@@ -758,7 +759,9 @@ export const DraggableTaskCard = React.forwardRef<
 
     const agendaTimeAndPeriod = getDisplayTimeAndPeriod(task.scheduledDate || task.dueDate || null);
     const agendaAccentColor = getPriorityLineColor(task.priority);
-    const agendaTaskSubtitle = task.description
+    const agendaTaskSubtitle = task.miniProject
+      ? miniProjectLabel(task)
+      : task.description
       ? task.description.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
       : null;
     const agendaFooterSource = task.tags?.[0] ?? AGENDA_LIST_CARD_UI.taskSourceLabel;

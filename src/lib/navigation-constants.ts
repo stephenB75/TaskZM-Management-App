@@ -131,6 +131,14 @@ export type PlannerRescheduleRange = 'day' | 'week' | 'month';
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** Copy for the AI-first planner (timeline, calendar, and chat columns). */
+export const MINI_PROJECT_TEXT = {
+  stepOf: (title: string, step: number, steps: number) => `${title} · step ${step} of ${steps}`,
+  progress: (done: number, total: number) => `${done} of ${total} steps done`,
+  noTime: 'No time yet',
+  done: 'Done',
+  created: (title: string, steps: number) => `"${title}" added in ${plural(steps, 'step')}`,
+} as const;
+
 export const PLANNER_UI_TEXT = {
   timeline: {
     eyebrow: 'My workspace',
@@ -264,6 +272,15 @@ export const PLANNER_UI_TEXT = {
     step: (index: number) => `Step ${index}`,
     newStep: 'Add a step',
     removeStep: (title: string) => `Remove step: ${title}`,
+    stepTime: (title: string, when: string) => `Time for ${title}: ${when}`,
+    stepLength: (title: string) => `How long: ${title}`,
+    spreadOver: (first: string, last: string) => (first === last ? `All on ${first}` : `${first} to ${last}`),
+    totalLength: (length: string) => `${length} in total`,
+    spreadPending: 'Times for each step',
+    startOn: 'Start on or after',
+    spreadSteps: 'Spread steps across days',
+    oneBlock: 'Do it in one block',
+    outOfOrder: 'Before the step above it',
     makeProject: 'Break into steps',
     makeTask: 'Make it one task',
   },
@@ -358,6 +375,9 @@ export const PLANNER_UI_TEXT = {
         .join(' '),
     scheduledOne: (title: string, when: string) => `Booked "${title}" for ${when}.`,
     addedToInbox: (title: string) => `Added "${title}" to your Inbox. It needs a time.`,
+    projectBooked: (title: string, steps: number, first: string, last: string) =>
+      `Booked ${plural(steps, 'step')} of "${title}", from ${first} to ${last}.`,
+    projectStarts: (title: string, when: string) => `"${title}" starts ${when} now. I'll fit the other steps in after that.`,
     scheduledMany: (count: number) => `Booked ${plural(count, 'task')} into open slots.`,
     unplaced: (count: number) =>
       `${plural(count, 'task')} didn't fit inside your daily hours and stayed in the Inbox.`,

@@ -3,6 +3,7 @@ import { cn, getDisplayTimeAndPeriod, getTimeAndPeriod } from '../lib/utils';
 import { Checkbox } from './ui/checkbox';
 import { AGENDA_LIST_CARD_UI } from '../lib/agenda-list-card-constants';
 import { getCategoryFromTags } from '../lib/ai-config';
+import { miniProjectLabel } from '../lib/mini-project';
 import { PLANNER_UI_TEXT } from '../lib/navigation-constants';
 import { plannerCategoryColor } from '../lib/planner-chat';
 import { PlannerPriorityPill } from './planner/PlannerPriorityPill';
@@ -105,6 +106,7 @@ export function InboxTaskCard({
       <div className="planner-tl-body">
         {meta ? <small>{meta}</small> : null}
         <strong>{task.title}</strong>
+        {task.miniProject ? <small>{miniProjectLabel(task)}</small> : null}
         <span className="planner-tl-tags">
           <PlannerPriorityPill priority={task.priority} />
           {details.length > 0 ? (

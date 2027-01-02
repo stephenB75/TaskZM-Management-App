@@ -86,7 +86,8 @@ interface TaskContextType {
   isSyncing: boolean;
   lastSync: Date | null;
   addTask: (task: Partial<Task>) => Promise<void>;
-  addTaskSeries: (tasks: Task[]) => Promise<void>;
+  /** Save several tasks at once. `createdMessage` replaces the "Series created" toast. */
+  addTaskSeries: (tasks: Task[], createdMessage?: string) => Promise<void>;
   updateTask: (taskId: string, updates: Partial<Task>) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
   bulkDeleteTasks: (taskIds: string[]) => Promise<void>;
@@ -2262,7 +2263,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     }
   }, [user, workspaceId, accessToken, updateActivity, ensureWorkspace, createWorkspaceIfNeeded, debouncedSync]);
 
-  const addTaskSeries = useCallback(async (seriesTasks: Task[]) => {
+  const addTaskSeries = useCallback(async (seriesTasks: Task[], createdMessage?: string) => {
     if (!seriesTasks.length) return;
     updateActivity();
     let currentWorkspaceId = workspaceId;
@@ -2305,7 +2306,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
       }
       debouncedSync(false);
       if (failed.length === 0) {
-        toast.success(seriesTasks.length === 1 ? 'Task created' : `Series created: ${seriesTasks.length} tasks`, { playSound: true });
+        toast.success(createdMessage ?? (seriesTasks.length === 1 ? 'Task created' : `Series created: ${seriesTasks.length} tasks`), { playSound: true });
       } else {
         logger.error(`Failed to save ${failed.length} of ${seriesTasks.length} series tasks`);
         toast.error('Saved locally; will sync when connection is restored.', {
@@ -2318,7 +2319,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
         saveToLocalStorage('tasks', updated);
         return updated;
       });
-      toast.success(seriesTasks.length === 1 ? 'Task created (offline)' : `Series created: ${seriesTasks.length} tasks (offline)`, { playSound: true });
+      toast.success(createdMessage ?? (seriesTasks.length === 1 ? 'Task created (offline)' : `Series created: ${seriesTasks.length} tasks (offline)`), { playSound: true });
     }
   }, [user, workspaceId, accessToken, updateActivity, ensureWorkspace, debouncedSync]);
 

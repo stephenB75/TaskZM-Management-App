@@ -7,6 +7,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { getCategoryFromTags } from '../../lib/ai-config';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
 import { PLANNER_UI_TEXT } from '../../lib/navigation-constants';
+import { miniProjectLabel } from '../../lib/mini-project';
 import { plannerCategoryColor } from '../../lib/planner-chat';
 import { PlannerPriorityPill } from './PlannerPriorityPill';
 import { triggerSelectionHaptic, triggerSuccessHaptic } from '../../lib/native-haptics';
@@ -67,6 +68,7 @@ export function PlannerTaskRow({ task, meta, onOpen }: PlannerTaskRowProps) {
         >
           {meta ? <small>{meta}</small> : null}
           <strong>{task.title}</strong>
+          {task.miniProject ? <small>{miniProjectLabel(task)}</small> : null}
           <span className="planner-tl-tags">
             <PlannerPriorityPill priority={task.priority} />
             {details.length > 0 ? (

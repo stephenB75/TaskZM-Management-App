@@ -27,6 +27,17 @@ export interface Task {
   notes: string;
   /** Set when task was created from an imported calendar event; used to avoid showing duplicate event on Today Agenda */
   calendar_event_id?: string | null;
+  /** Set when this task is one step of a mini project whose steps are booked separately. */
+  miniProject?: MiniProjectLink;
+}
+
+export interface MiniProjectLink {
+  /** Shared by every step of the project. */
+  id: string;
+  title: string;
+  /** Position in the project, from 1. */
+  step: number;
+  steps: number;
 }
 
 export interface Subtask {

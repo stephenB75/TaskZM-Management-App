@@ -37,6 +37,7 @@ import { Badge } from "./ui/badge";
 import { Separator } from "./ui/separator";
 import { CheckboxSwitch as Switch } from "./ui/checkbox-switch";
 import { Slider } from "./ui/slider";
+import { MiniProjectSteps } from "./task-dialog/MiniProjectSteps";
 import { TaskOptionBar, TaskOptionSheet } from "./TaskOptionSheet";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { PomodoroTimer } from "./PomodoroTimer";
@@ -2678,6 +2679,8 @@ export function TaskDialog({
                       />
                     </div>
                   </div>
+
+                  {task?.miniProject ? <MiniProjectSteps task={task} /> : null}
 
                   <div className={cn(TASK_DIALOG_MINIMAL_SPACING.fieldSpaceY, "pt-0.5")}>
                   <div className="flex items-center justify-between">

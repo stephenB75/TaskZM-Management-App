@@ -1614,6 +1614,18 @@ export const PLANNER_THOUGHTS_CONFIG = {
   slotDelayMs: 350,
 } as const;
 
+/** Mini projects: when steps get their own times, and how those times are spread out. */
+export const PLANNER_STEPS_CONFIG = {
+  /** Shorter projects fit in one sitting, so they stay one block unless the user spreads them. */
+  minMinutesToSpread: 60,
+  /** Lists that are done in one go, however long ("Buy groceries: milk, eggs…"). */
+  oneSittingPattern: /^(?:buy|get|pick\s+up|shop|pack|order|grocer(?:y|ies)|shopping|errands?|run\s+errands|clean\s+(?:the\s+)?(?:kitchen|bathroom|bedroom|car))\b/i,
+  minStepMinutes: 15,
+  stepRoundingMinutes: 5,
+  /** With room to spare, the next step is looked for within this many days of the last one. */
+  maxDaysBetweenSteps: 2,
+} as const;
+
 /** Opt-in enhanced planner: how much context goes with each request (the server applies its own caps too). */
 export const PLANNER_ENHANCED_CONFIG = {
   maxTasksSent: 150,

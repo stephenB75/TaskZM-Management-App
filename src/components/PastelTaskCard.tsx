@@ -23,6 +23,7 @@ import { THEME_COLOR } from '../lib/color-theme';
 import { getCalendarEventAccent } from '../lib/calendar-event-color';
 import { getTaskDialogPriorityAccent } from '../lib/task-dialog-constants';
 import { AGENDA_LIST_CARD, getAgendaCardBadgeStyles } from '../lib/agenda-list-card-constants';
+import { miniProjectLabel } from '../lib/mini-project';
 import { triggerSelectionHaptic } from '../lib/native-haptics';
 import { usePomodoro } from '../contexts/PomodoroContext';
 import { TaskCardInlinePomodoro } from './TaskCardInlinePomodoro';
@@ -53,6 +54,7 @@ interface PastelTaskCardProps {
 export function PastelTaskCard({ task, detail, unfinished, onOpen, hideTime, fullTitle, children }: PastelTaskCardProps) {
   const wash = pastelWashForTask(task, { unfinished, done: task.status === 'done' });
   const timeLabel = hideTime ? (detail || '') : (detail || taskTimeRange(task));
+  const projectLabel = miniProjectLabel(task);
   const badgeLabel = task.priority && task.priority !== 'default' ? task.priority : '';
   const badge = getAgendaCardBadgeStyles(wash.bar);
   const { getTimerState } = usePomodoro();
@@ -112,11 +114,11 @@ export function PastelTaskCard({ task, detail, unfinished, onOpen, hideTime, ful
               </span>
             ) : null}
           </span>
-          {timeLabel ? (
-            <span className="block" style={{ fontSize: MOBILE_HOME_TAB_FONT_SIZE, marginTop: MOBILE_HOME_LABEL_GAP }}>
-              {timeLabel}
+          {[projectLabel, timeLabel].map((line) => (line ? (
+            <span key={line} className="block" style={{ fontSize: MOBILE_HOME_TAB_FONT_SIZE, marginTop: MOBILE_HOME_LABEL_GAP }}>
+              {line}
             </span>
-          ) : null}
+          ) : null))}
         </button>
         {focusActive ? (
           <TaskCardInlinePomodoro

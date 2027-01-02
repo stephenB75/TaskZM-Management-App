@@ -79,6 +79,8 @@ function withSteps(draft: PlannerDraft, steps: string[]): Partial<PlannerDraft> 
 export function asSingleTask(draft: PlannerDraft): Partial<PlannerDraft> {
   return {
     subtasks: undefined,
+    stepPlans: undefined,
+    spread: undefined,
     stepsSuggested: false,
     estimatedMinutes: estimateDraftMinutes({ ...draft, subtasks: undefined }),
   };

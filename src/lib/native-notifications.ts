@@ -39,6 +39,7 @@ import {
   isEligibleForTaskOverdueAlert,
   isTaskDueNow,
 } from './notification-task-filters';
+import { titleWithProject } from './mini-project';
 import { getFromLocalStorage, saveToLocalStorage } from './utils';
 import { isServerPushRemindersActive } from './native-push-notifications';
 
@@ -104,7 +105,7 @@ function buildDueSoonCopy(task: Task, now: Date): { title: string; body: string;
   if (!targetDate) {
     return {
       title: NOTIFICATION_TITLES.taskDueSoon,
-      body: task.title,
+      body: titleWithProject(task),
       requireInteraction: false,
     };
   }
@@ -117,8 +118,8 @@ function buildDueSoonCopy(task: Task, now: Date): { title: string; body: string;
   return {
     title: isDueNow ? NOTIFICATION_TITLES.taskDueNow : NOTIFICATION_TITLES.taskUpcoming,
     body: isDueNow
-      ? NOTIFICATION_MESSAGES.taskDueNow(task.title)
-      : NOTIFICATION_MESSAGES.taskUpcoming(task.title, timeText),
+      ? NOTIFICATION_MESSAGES.taskDueNow(titleWithProject(task))
+      : NOTIFICATION_MESSAGES.taskUpcoming(titleWithProject(task), timeText),
     requireInteraction: isDueNow,
   };
 }
@@ -486,7 +487,7 @@ export async function syncScheduledTaskNotifications(
           scheduled.push({
             id: getScheduledNotificationId(SCHEDULED_NOTIFICATION_PREFIXES.overdue, task.id),
             title: NOTIFICATION_TITLES.taskOverdue,
-            body: NOTIFICATION_MESSAGES.taskWasDue(task.title, dateText),
+            body: NOTIFICATION_MESSAGES.taskWasDue(titleWithProject(task), dateText),
             schedule: { at: overdueAt, allowWhileIdle: true },
             ...notificationSoundFields(),
             extra: { taskId: task.id, type: 'overdue' },
@@ -622,7 +623,7 @@ export function buildOverdueNotificationPayload(task: Task): NotificationOptions
   const dateText = dateToUse ? dateToUse.toLocaleDateString() : '';
   return {
     title: NOTIFICATION_TITLES.taskOverdue,
-    body: NOTIFICATION_MESSAGES.taskWasDue(task.title, dateText),
+    body: NOTIFICATION_MESSAGES.taskWasDue(titleWithProject(task), dateText),
     tag: `${NOTIFICATION_TAG_PREFIXES.overdue}${task.id}`,
     requireInteraction: false,
     channelId: MOBILE_NOTIFICATION_CHANNELS.tasks,
