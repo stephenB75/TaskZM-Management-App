@@ -707,6 +707,22 @@ export function useCalendarEvents(
   };
 }
 
+/** Looks up events for any date range at the moment they are needed, such as the day a task is dropped on. */
+export function useCalendarEventsLoader(): (startDate: Date, endDate: Date) => Promise<CalendarEvent[]> {
+  const { user, accessToken } = useAuth();
+  const { calendarStatus } = useCalendar();
+
+  return useCallback(async (startDate, endDate) => {
+    if (!accessToken) return [];
+    try {
+      return await loadCalendarEvents(startDate, endDate, resolveCalendarProvidersForFetch(calendarStatus, user?.id), accessToken);
+    } catch (error) {
+      logger.warn('Failed to load calendar events:', error);
+      return [];
+    }
+  }, [accessToken, calendarStatus, user?.id]);
+}
+
 /**
  * Helper hook to get events grouped by date
  */
