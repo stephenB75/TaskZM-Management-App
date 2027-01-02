@@ -10,7 +10,7 @@ import { useCalendarEvents, type CalendarEvent } from '../../hooks/useCalendarEv
 import { useUpNext } from '../../hooks/useUpNext';
 import { useMobileLayout } from '../../hooks/useMobileLayout';
 import { homeAgendaOn, isAllDayCalendarEvent, type HomeAgendaItem } from '../../lib/home-task-groups';
-import { MOBILE_HOME_UI_TEXT, PLANNER_UI_TEXT } from '../../lib/navigation-constants';
+import { PLANNER_UI_TEXT } from '../../lib/navigation-constants';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
 import {
   DAYS_IN_WEEK,
@@ -19,6 +19,7 @@ import {
   PLANNER_GRID_END_HOUR,
   PLANNER_GRID_MIN_BLOCK_MINUTES,
   PLANNER_GRID_START_HOUR,
+  STORAGE_KEY_PHONE_CALENDAR_MODE,
 } from '../../lib/business-constants';
 import { formatHourLabel, formatShortClockTime, formatTimeAMPM, getDateString, parseCalendarEventTime } from '../../lib/utils';
 import { titleWithProject } from '../../lib/mini-project';
@@ -28,6 +29,7 @@ import { triggerSelectionHaptic } from '../../lib/native-haptics';
 import { TaskDialog } from '../TaskDialog';
 import { MonthCalendarView } from '../MonthCalendarView';
 import { SwipeToComplete } from '../SwipeToComplete';
+import { AgendaEventRow, EventMark, eventTimeLabel, eventTimeRange } from './AgendaEventRow';
 import { PlannerTaskRow } from './PlannerTaskRow';
 import { TaskPictureArt, TaskPictureBadge, TaskPriorityFlag } from './TaskPicture';
 import { PlannerPriorityPill } from './PlannerPriorityPill';
@@ -35,6 +37,14 @@ import type { Task } from '../../types';
 
 const TEXT = PLANNER_UI_TEXT.calendar;
 type CalendarMode = 'week' | 'month';
+
+function savedPhoneMode(): CalendarMode {
+  try {
+    return localStorage.getItem(STORAGE_KEY_PHONE_CALENDAR_MODE) === 'month' ? 'month' : 'week';
+  } catch {
+    return 'week';
+  }
+}
 
 function addDays(date: Date, amount: number): Date {
   const next = new Date(date);
@@ -61,33 +71,26 @@ function taskMeta(task: Task): string {
   return task.scheduledDate ? formatTimeAMPM(task.scheduledDate) ?? '' : '';
 }
 
-function eventTimeLabel(event: CalendarEvent): string {
-  if (isAllDayCalendarEvent(event)) return MOBILE_HOME_UI_TEXT.allDay;
-  return formatTimeAMPM(parseCalendarEventTime(event.start).toISOString()) ?? '';
-}
-
-function eventTimeRange(event: CalendarEvent): string {
-  const start = eventTimeLabel(event);
-  if (isAllDayCalendarEvent(event) || !event.end) return start;
-  const end = formatTimeAMPM(parseCalendarEventTime(event.end).toISOString()) ?? '';
-  return end && end !== start ? `${start} – ${end}` : start;
-}
-
 function CalendarHeader({
   mode,
   anchor,
   onShift,
   onToday,
+  onPickMode,
 }: {
   mode: CalendarMode;
   anchor: Date;
+  /** Shows the Week and Month switch. */
+  onPickMode?: (mode: CalendarMode) => void;
   onShift: (direction: 1 | -1) => void;
   onToday: () => void;
 }) {
   return (
     <header className="planner-header planner-calendar-header">
       <div className="min-w-0">
-        <span className="planner-eyebrow">{mode === 'week' ? TEXT.eyebrowWeek : TEXT.eyebrowMonth}</span>
+        {mode === 'month' && onPickMode ? null : (
+          <span className="planner-eyebrow">{mode === 'week' ? TEXT.eyebrowWeek : TEXT.eyebrowMonth}</span>
+        )}
         <h2 className="planner-title">{anchor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
       </div>
       <div className="flex flex-none items-center gap-1">
@@ -101,34 +104,23 @@ function CalendarHeader({
           <Icon name="chevron-right" size={PLANNER_LAYOUT.iconPx} />
         </button>
       </div>
+      {onPickMode ? (
+        <div className="planner-segment planner-calendar-modes" role="group" aria-label={TEXT.viewLabel}>
+          {(['week', 'month'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              className="planner-pill"
+              data-active={option === mode ? 'true' : undefined}
+              aria-pressed={option === mode}
+              onClick={() => onPickMode(option)}
+            >
+              {option === 'week' ? TEXT.week : TEXT.month}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </header>
-  );
-}
-
-function EventMark({ size }: { size: number }) {
-  return (
-    <span className="planner-event-mark" role="img" aria-label={MOBILE_HOME_UI_TEXT.calendarTag}>
-      <Icon name="calendar" size={size} weight="fill" />
-    </span>
-  );
-}
-
-/** Solid block in the calendar's own color: events are fixed, while tasks are light cards you can tick off. */
-function AgendaEventRow({ event }: { event: CalendarEvent }) {
-  return (
-    <div className="planner-agenda-event" style={calendarEventColorStyle(event.calendarColor)}>
-      <EventMark size={PLANNER_LAYOUT.iconPx} />
-      <div className="min-w-0">
-        <small>{eventTimeRange(event)}</small>
-        <strong>{event.title}</strong>
-        {event.location ? (
-          <span className="planner-agenda-event-place">
-            <Icon name="map-pin" size={PLANNER_LAYOUT.iconXsPx} weight="fill" />
-            {event.location}
-          </span>
-        ) : null}
-      </div>
-    </div>
   );
 }
 
@@ -553,24 +545,30 @@ function DesktopWeek({ anchor, onOpenTask }: { anchor: Date; onOpenTask: (task: 
 
 export function PlannerCalendar({
   className,
-  mode = 'week',
+  mode: fixedMode = 'week',
+  canSwitchMode = false,
   besideTimeline = false,
 }: {
   className?: string;
   mode?: CalendarMode;
+  /** Upright phones have one Calendar tab, so the user switches between week and month inside it. */
+  canSwitchMode?: boolean;
   /** Two-pane layout: open on the day after the timeline's day, so the panes do not repeat each other. */
   besideTimeline?: boolean;
 }) {
   const { tasks } = useTasks();
   const { now, dayKey } = useUpNext(tasks);
   const isMobile = useMobileLayout();
+  const [phoneMode, setPhoneMode] = useState(savedPhoneMode);
+  const phoneMonth = canSwitchMode && phoneMode === 'month';
+  const mode = phoneMonth ? 'month' : fixedMode;
   const editor = useSheetItem<Task>();
   const homeKey = besideTimeline ? getDateString(addDays(new Date(`${dayKey}T00:00:00`), 1)) : getDateString(now);
   const homeDay = useMemo(() => new Date(`${homeKey}T00:00:00`), [homeKey]);
   // Null until the user browses, so the calendar keeps following its home day.
   const [browsedAnchor, setBrowsedAnchor] = useState<Date | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
-  // On phones the month is a separate screen, so browsing it must not move the week beside the timeline.
+  // On phones the month is browsed on its own, so browsing it must not move the week beside the timeline.
   const [browsedMonth, setBrowsedMonth] = useState<Date | null>(null);
   const ownMonth = isMobile && mode === 'month';
   const anchor = (ownMonth ? browsedMonth : null) ?? browsedAnchor ?? homeDay;
@@ -587,6 +585,39 @@ export function PlannerCalendar({
     }
   }, [besideTimeline, homeKey]);
 
+  const shift = (direction: 1 | -1) =>
+    browseTo(
+      mode === 'month'
+        ? new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1)
+        : addDays(anchor, direction * DAYS_IN_WEEK),
+    );
+
+  // The month opens on the picked day, then the home day or today, then its first day.
+  const firstOfMonth = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  const monthDayKey =
+    [pickedKey, homeKey, getDateString(now)].find((key) => {
+      const day = key ? new Date(`${key}T00:00:00`) : null;
+      return day?.getFullYear() === anchor.getFullYear() && day.getMonth() === anchor.getMonth();
+    }) ?? getDateString(firstOfMonth);
+
+  const pickMode = (next: CalendarMode) => {
+    if (next === mode) return;
+    void triggerSelectionHaptic();
+    if (next === 'month') {
+      // Same day as the week was showing, so the switch does not lose the user's place.
+      setBrowsedMonth(pickedKey && weekOf(anchor).some((day) => getDateString(day) === pickedKey) ? new Date(`${pickedKey}T00:00:00`) : anchor);
+    } else if (monthDayKey !== homeKey || browsedAnchor) {
+      setBrowsedAnchor(new Date(`${monthDayKey}T00:00:00`));
+      setPickedKey(monthDayKey);
+    }
+    setPhoneMode(next);
+    try {
+      localStorage.setItem(STORAGE_KEY_PHONE_CALENDAR_MODE, next);
+    } catch {
+      // Private browsing: the choice lasts until the app closes.
+    }
+  };
+
   const openTask = (task: Task) => {
     editor.show(task);
     revealTaskAboveDialog(task.id);
@@ -597,17 +628,12 @@ export function PlannerCalendar({
       <CalendarHeader
         mode={mode}
         anchor={anchor}
-        onShift={(direction) =>
-          browseTo(
-            mode === 'month'
-              ? new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1)
-              : addDays(anchor, direction * DAYS_IN_WEEK),
-          )
-        }
+        onPickMode={canSwitchMode ? pickMode : undefined}
+        onShift={shift}
         onToday={() => {
           const today = new Date();
           browseTo(today);
-          if (!ownMonth) setPickedKey(getDateString(today));
+          if (!ownMonth || phoneMonth) setPickedKey(getDateString(today));
         }}
       />
       {mode === 'month' ? (
@@ -618,6 +644,18 @@ export function PlannerCalendar({
             hideHeader
             // Held here so an open task survives turning the phone, which swaps the month for the week.
             onOpenTask={isMobile ? editor.show : undefined}
+            phone={
+              phoneMonth
+                ? {
+                    selectedKey: monthDayKey,
+                    onSelectDay: (key) => {
+                      setBrowsedMonth(new Date(`${key}T00:00:00`));
+                      setPickedKey(key);
+                    },
+                    onShift: shift,
+                  }
+                : undefined
+            }
           />
         </div>
       ) : isMobile ? (

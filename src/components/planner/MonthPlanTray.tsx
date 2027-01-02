@@ -35,6 +35,33 @@ function TrayTask({ task, onOpen }: { task: Task; onOpen: () => void }) {
   );
 }
 
+export function monthTrayGroups(unplaced: Task[], stillOpen: Task[]) {
+  return [
+    { key: 'unplaced', label: TEXT.unplaced, tasks: unplaced },
+    { key: 'open', label: TEXT.stillOpen, tasks: stillOpen },
+  ].filter((group) => group.tasks.length > 0);
+}
+
+/** How the month is going: tasks done and time still planned. */
+export function MonthSummary({ monthName, monthTasks }: { monthName: string; monthTasks: Task[] }) {
+  const done = monthTasks.filter((task) => task.status === 'done').length;
+  const minutesLeft = monthTasks.reduce((sum, task) => (task.status === 'done' ? sum : sum + getTaskMinutes(task)), 0);
+  return (
+    <div className="planner-tray-summary">
+      <span className="planner-eyebrow">{monthName}</span>
+      <strong>{monthTasks.length > 0 ? TEXT.done(done, monthTasks.length) : TEXT.nothingYet}</strong>
+      {monthTasks.length > 0 ? (
+        <>
+          <span className="planner-tray-progress" aria-hidden>
+            <i style={{ width: `${(done / monthTasks.length) * 100}%` }} />
+          </span>
+          <small>{minutesLeft > 0 ? TEXT.left(PLANNER_UI_TEXT.chat.estimate(minutesLeft)) : TEXT.allDone}</small>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 /** Beside the month on desktop: how the month is going, and the tasks still waiting for a day, ready to drag in. */
 export function MonthPlanTray({
   monthName,
@@ -49,27 +76,11 @@ export function MonthPlanTray({
   stillOpen: Task[];
   onOpenTask: (task: Task) => void;
 }) {
-  const done = monthTasks.filter((task) => task.status === 'done').length;
-  const minutesLeft = monthTasks.reduce((sum, task) => (task.status === 'done' ? sum : sum + getTaskMinutes(task)), 0);
-  const groups = [
-    { key: 'unplaced', label: TEXT.unplaced, tasks: unplaced },
-    { key: 'open', label: TEXT.stillOpen, tasks: stillOpen },
-  ].filter((group) => group.tasks.length > 0);
+  const groups = monthTrayGroups(unplaced, stillOpen);
 
   return (
     <aside className="planner-tray" aria-label={TEXT.label}>
-      <div className="planner-tray-summary">
-        <span className="planner-eyebrow">{monthName}</span>
-        <strong>{monthTasks.length > 0 ? TEXT.done(done, monthTasks.length) : TEXT.nothingYet}</strong>
-        {monthTasks.length > 0 ? (
-          <>
-            <span className="planner-tray-progress" aria-hidden>
-              <i style={{ width: `${(done / monthTasks.length) * 100}%` }} />
-            </span>
-            <small>{minutesLeft > 0 ? TEXT.left(PLANNER_UI_TEXT.chat.estimate(minutesLeft)) : TEXT.allDone}</small>
-          </>
-        ) : null}
-      </div>
+      <MonthSummary monthName={monthName} monthTasks={monthTasks} />
       {groups.length === 0 ? (
         <p className="planner-tray-hint">{TEXT.allPlaced}</p>
       ) : (

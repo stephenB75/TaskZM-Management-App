@@ -3157,6 +3157,180 @@ button.planner-month-chip-open {
   background: var(--muted);
 }
 
+/* Month on an upright phone: only numbers and dots, so one glance is enough. The picked day is listed below. */
+.planner-calendar-modes {
+  flex: 1 0 100%;
+}
+.planner-calendar-modes .planner-pill {
+  flex: 1;
+}
+.dark .planner-calendar-modes .planner-pill[data-active="true"] {
+  background: color-mix(in srgb, var(--foreground) 22%, var(--card));
+}
+.phone-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  touch-action: pan-y;
+}
+.phone-month-weekday {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+/* `button` outranks the 44px tap-target width: seven of those do not fit across a small phone. */
+button.phone-month-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  height: 50px;
+  padding: 2px 0 0;
+  border: 0;
+  color: var(--foreground);
+  background: transparent;
+  cursor: pointer;
+}
+.phone-month-number {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.phone-month-day[aria-current="date"] .phone-month-number {
+  font-weight: 700;
+  background: var(--muted);
+}
+.phone-month-day[aria-pressed="true"] .phone-month-number {
+  font-weight: 700;
+  color: var(--background);
+  background: var(--foreground);
+}
+.phone-month-dots {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+.phone-month-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+/* The darkest task colors would sink into the page. */
+.dark .phone-month-dots i {
+  filter: brightness(1.5);
+}
+.phone-month-heading {
+  /* Brings the first item into view with the heading when a day is tapped. */
+  scroll-margin-bottom: 84px;
+  align-items: center;
+}
+.phone-month-empty {
+  padding: 4px 16px 16px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.phone-month-tray {
+  padding: 0 12px 20px;
+}
+.phone-month-tray-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 1rem;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+  background: var(--muted);
+}
+.phone-month-tray > div {
+  margin-top: 14px;
+}
+.phone-month-tray h3 {
+  padding-inline: 4px;
+}
+.phone-month-waiting {
+  padding: 0;
+  cursor: default;
+  touch-action: auto;
+}
+.phone-month-waiting-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 0 9px 12px;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+}
+.phone-month-waiting .task-picture {
+  width: 26px;
+  height: 26px;
+}
+.phone-month-waiting strong {
+  font-size: 14px;
+  line-height: 18px;
+}
+.phone-month-waiting small {
+  font-size: 11px;
+}
+.phone-month-plan {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  align-self: stretch;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+
+/* Stays in view while the list scrolls: what the last tap did, and a way back. */
+.phone-month-notice {
+  position: sticky;
+  bottom: 8px;
+  z-index: 2;
+}
+.phone-month-notice[data-open="true"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 4px 4px 4px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--background);
+  background: var(--foreground);
+}
+.phone-month-notice span {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.phone-month-notice button {
+  padding: 0 14px;
+  border: 0;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+}
+
 /* Month planning: the calendar with the tray of tasks that still need a day. */
 .planner-month-plan {
   display: grid;

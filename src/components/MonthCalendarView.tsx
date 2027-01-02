@@ -38,6 +38,7 @@ import { PLANNER_UI_TEXT } from "../lib/navigation-constants";
 import { usePermissions } from "../hooks/usePermissions";
 import { useTaskColor } from "../hooks/useTaskColor";
 import { MonthPlanTray } from "./planner/MonthPlanTray";
+import { PhoneMonth, type PhoneMonthControls } from "./planner/PhoneMonth";
 import { TaskPictureBadge, TaskPriorityFlag } from "./planner/TaskPicture";
 import type { Task } from "../types";
 
@@ -49,6 +50,8 @@ interface MonthCalendarViewProps {
   hideHeader?: boolean;
   /** Open tasks in the parent's dialog instead of the built-in one. */
   onOpenTask?: (task: Task) => void;
+  /** Set on upright phones: dots on the days, with the picked day's list underneath. */
+  phone?: PhoneMonthControls;
 }
 
 interface DayTasks {
@@ -284,6 +287,7 @@ export function MonthCalendarView({
   date,
   hideHeader = false,
   onOpenTask,
+  phone,
 }: MonthCalendarViewProps) {
   const { tasks, updateTask } = useTasks();
   const { settings: aiSettings } = useAI();
@@ -586,6 +590,37 @@ export function MonthCalendarView({
     ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+  const dialog = (
+    <TaskDialog
+      open={dialogOpen}
+      onClose={() => {
+        setDialogOpen(false);
+        setSelectedTask(null);
+      }}
+      task={selectedTask}
+      initialDate={newTaskDay}
+    />
+  );
+
+  if (phone) {
+    return (
+      <>
+        <PhoneMonth
+          days={calendarDays}
+          weekDays={weekDays}
+          eventsByDate={calendarEventsByDateData}
+          unplaced={unplaced}
+          stillOpen={stillOpen}
+          controls={phone}
+          onOpenTask={handleTaskClick}
+          onAddTask={canCreateTask ? handleAddTask : undefined}
+          canPlan={canEditTask}
+        />
+        {dialog}
+      </>
+    );
+  }
+
   const month = (
     <div className={cn("flex flex-col", mobileMode ? "min-h-full" : "h-full", MAIN_BG_GRADIENT_CLASS)} data-month-calendar="true" data-tour="month-calendar-view">
       {/* Calendar Header - dark mode: solid dark bar with light text/icons for visibility */}
@@ -748,15 +783,7 @@ export function MonthCalendarView({
         </div>
       </div>
 
-      <TaskDialog
-        open={dialogOpen}
-        onClose={() => {
-          setDialogOpen(false);
-          setSelectedTask(null);
-        }}
-        task={selectedTask}
-        initialDate={newTaskDay}
-      />
+      {dialog}
     </div>
   );
 
