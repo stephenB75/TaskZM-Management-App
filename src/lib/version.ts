@@ -104,7 +104,7 @@ export const VERSION_HISTORY = [
       'Month view on phones and a month you can plan in on larger screens, with a list of tasks that still need a day',
       'Redesigned calendar: each task has its own color and picture, and calendar events look different from tasks',
       'Tasks no longer land on top of each other or on calendar events unless you choose to keep a taken time',
-      'Thought dump: write everything down and get tasks and mini projects to check before anything is saved',
+      'Clear Your Mind: write everything down and get tasks and mini projects to check before anything is saved',
       'Mini project steps have their own length and time, and can spread across days',
       'Redesigned Auto Scheduler, with Reschedule easier to find',
       'Reset my day: pick your energy level, preview what stays, moves or waits, and undo if you change your mind',

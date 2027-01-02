@@ -223,7 +223,7 @@ export const PLANNER_UI_TEXT = {
   chat: {
     title: 'Auto Scheduler',
     stagesLabel: 'How it works',
-    stages: { dump: 'Dump', check: 'Check', save: 'Save' },
+    stages: { dump: 'Unload', check: 'Check', save: 'Save' },
     plannerName: 'Auto Scheduler',
     you: 'You',
     askTitle: 'Or ask me for something',
@@ -270,12 +270,12 @@ export const PLANNER_UI_TEXT = {
   },
   /** Where the user unloads their head. Deliberately not worded or styled like a task field. */
   thoughts: {
-    title: 'Thought dump',
-    hint: "Empty your head here. Messy is fine, and it doesn't have to be a task.",
+    title: 'Clear Your Mind',
+    hint: "Messy is fine, and it doesn't have to be a task.",
     placeholder: "The car is making that noise again, mom's birthday is soon and I have no plan, should really redo my website, pay the electric bill…",
     promise: "I'll sort it, turn the bigger things into mini projects, and check with you before anything is saved.",
     sort: 'Sort my thoughts',
-    open: 'Dump more thoughts',
+    open: 'Unload more thoughts',
     close: 'Back to chat',
     setAsideTitle: 'Set aside',
     setAsideHint: "These didn't sound like something to do.",
@@ -393,7 +393,7 @@ export const PLANNER_UI_TEXT = {
     nothingFound: "I couldn't find any tasks in that. Try one task per line.",
     smallTalk: 'I\'m here. Tell me what you need to get done, or ask me to change a task, like "move the report to Friday" or "I finished the invoice".',
     contextOnly:
-      "That reads like context rather than a task, so I didn't add anything. Tell me what you want to do about it, or put it all in the thought dump and I'll sort it.",
+      "That reads like context rather than a task, so I didn't add anything. Tell me what you want to do about it, or put it all in Clear Your Mind and I'll sort it.",
     skippedContext: (count: number) => `I left out ${plural(count, 'line')} that read like context, not tasks.`,
     alreadyOnList: (title: string) => `"${title}" is already on your list, so I didn't add it again.`,
     dayReset: 'Let\'s make today smaller. Pick how much you have in you.',
@@ -473,7 +473,7 @@ export const PLANNER_UI_TEXT = {
   settings: {
     enhancedTitle: 'Enhanced AI planner',
     enhancedDescription:
-      'Use a cloud AI model to understand planner messages and brain dumps. When on, what you type there, plus the titles, dates and subtasks of your open tasks, is sent to our AI provider (currently Groq) to work out what you mean. Off by default.',
+      'Use a cloud AI model to understand planner messages and the thoughts you unload. When on, what you type there, plus the titles, dates and subtasks of your open tasks, is sent to our AI provider (currently Groq) to work out what you mean. Off by default.',
     enhancedNotConfigured: 'Not available on this server yet.',
   },
 } as const;

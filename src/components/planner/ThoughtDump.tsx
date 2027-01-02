@@ -16,7 +16,7 @@ interface ThoughtDumpProps {
   onClose?: () => void;
 }
 
-/** A place to unload raw thoughts. Styled as a notepad, apart from the message box, so it doesn't read as a task field. */
+/** "Clear Your Mind" in the app: a place to unload raw thoughts. Styled as a notepad, apart from the message box, so it doesn't read as a task field. */
 export function ThoughtDump({ showMic, autoFocus = false, onSorted, onClose }: ThoughtDumpProps) {
   const { thoughtText, setThoughtText, sortThoughts, busy } = usePlannerChat();
   const textRef = useRef<HTMLTextAreaElement>(null);
