@@ -3,7 +3,7 @@
 A neurodivergent-friendly task management application with AI-assisted planning, team collaboration, calendar sync, and productivity tools. Built as a Progressive Web App with React, TypeScript, and Supabase.
 
 **Live:** [app.taskzm.com](https://app.taskzm.com)  
-**Version:** 1.0.21 — *Task changes persist after refresh* (February 20, 2026)
+**Version:** 2.1.0 — *Plan your month* (January 2, 2027)
 
 ---
 
@@ -414,6 +414,7 @@ npm run screenshots
 
 The `scripts/` directory contains build, release and setup tools:
 
+- `release.js` — raise the app version everywhere (see [docs/VERSIONING.md](docs/VERSIONING.md))
 - `bump-build-number.js`, `sync-ios-xcode-version.js`, `sync-android-version.js` — version and build numbers
 - `sync-all-platforms.sh`, `write-build-info.js`, `update-service-worker-cache.js` — build and platform sync
 - `ios-fresh-build.sh`, `patch-capacitor-wkprocesspool.cjs` — iOS build helpers

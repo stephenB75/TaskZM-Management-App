@@ -2,13 +2,13 @@
  * TaskZM Version Control
  * 
  * Centralized version management for the application.
- * Update this file when releasing new versions.
+ * Do not edit the version by hand: run `npm run release` (see docs/VERSIONING.md).
  */
 
-export const APP_VERSION = '2.0.2';
-export const VERSION_NAME = 'TaskZM 2.0.2';
-export const VERSION_DATE = 'November 1, 2026';
-export const BUILD_NUMBER = '20261101-1';
+export const APP_VERSION = '2.1.0';
+export const VERSION_NAME = 'Plan your month';
+export const VERSION_DATE = 'January 2, 2027';
+export const BUILD_NUMBER = '20270102-1';
 
 /** Stable release stamp for cache purge (version + build). */
 export function getAppReleaseStamp(): string {
@@ -88,6 +88,25 @@ export const CORE_FUNCTIONS = [
  * Version history for reference
  */
 export const VERSION_HISTORY = [
+  {
+    version: '2.1.0',
+    date: 'January 2, 2027',
+    name: 'Plan your month',
+    changes: [
+      'Month view on phones and a month you can plan in on larger screens, with a list of tasks that still need a day',
+      'Redesigned calendar: each task has its own color and picture, and calendar events look different from tasks',
+      'Tasks no longer land on top of each other or on calendar events unless you choose to keep a taken time',
+      'Thought dump: write everything down and get tasks and mini projects to check before anything is saved',
+      'Mini project steps have their own length and time, and can spread across days',
+      'Redesigned Auto Scheduler, with Reschedule easier to find',
+      'Reset my day: pick your energy level, preview what stays, moves or waits, and undo if you change your mind',
+      'Gentler late tasks, and streaks that pause for up to two days off in a row',
+      'Switch between workspaces, and share one with view-only access',
+      'Layouts for foldable iPhones and for phones held sideways',
+      'Apple calendar: repeating events with changed dates now sync',
+      'Fixed the website reloading itself on every visit',
+    ],
+  },
   {
     version: '2.0.2',
     date: 'November 1, 2026',
