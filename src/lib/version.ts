@@ -5,10 +5,10 @@
  * Do not edit the version by hand: run `npm run release` (see docs/VERSIONING.md).
  */
 
-export const APP_VERSION = '2.1.0';
-export const VERSION_NAME = 'Plan your month';
+export const APP_VERSION = '2.2.0';
+export const VERSION_NAME = 'See what\'s new';
 export const VERSION_DATE = 'January 2, 2027';
-export const BUILD_NUMBER = '20270102-1';
+export const BUILD_NUMBER = '20270102-2';
 
 /** Stable release stamp for cache purge (version + build). */
 export function getAppReleaseStamp(): string {
@@ -88,6 +88,14 @@ export const CORE_FUNCTIONS = [
  * Version history for reference
  */
 export const VERSION_HISTORY = [
+  {
+    version: '2.2.0',
+    date: 'January 2, 2027',
+    name: 'See what\'s new',
+    changes: [
+      'What\'s new in Settings lists the new features and fixes in each version',
+    ],
+  },
   {
     version: '2.1.0',
     date: 'January 2, 2027',
@@ -776,4 +784,14 @@ export function isNewerThan(version: string): boolean {
  */
 export function getCurrentChangelog() {
   return VERSION_HISTORY[0];
+}
+
+/** Oldest release listed in Settings → What's new. Notes before it were written for developers. */
+const WHATS_NEW_OLDEST_VERSION = '2.0.0';
+
+/** Releases to list in Settings → What's new, newest first. */
+export function getWhatsNewReleases() {
+  // The history also holds 2.x releases from before a renumbering, so cut by position, not by number.
+  const oldest = VERSION_HISTORY.findIndex((release) => release.version === WHATS_NEW_OLDEST_VERSION);
+  return VERSION_HISTORY.slice(0, oldest + 1);
 }

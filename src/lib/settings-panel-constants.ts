@@ -129,6 +129,10 @@ export const SETTINGS_PANEL_UI_TEXT = {
     about: {
       description: 'Version info, policies, and account actions',
     },
+    whatsNew: {
+      title: "What's new",
+      description: 'New features and fixes in each version',
+    },
   },
   security: {
     sectionTitle: 'App Security',

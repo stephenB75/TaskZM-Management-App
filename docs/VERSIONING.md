@@ -1,6 +1,6 @@
 # App versions
 
-The version is `major.minor.patch`, for example `2.1.0`. People see it in Settings → About.
+The version is `major.minor.patch`, for example `2.1.0`. People see it in Settings → About, and the notes for each version in Settings → What's new.
 
 ## When it goes up
 
