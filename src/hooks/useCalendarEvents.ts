@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCalendar } from '../contexts/CalendarContext';
 import { CALENDAR_API_BASE } from '../lib/calendar-api-base';
 import { logger } from '../lib/logger';
+import { noteCalendarEventColors } from '../lib/task-colors';
 import {
   getCalendarEventsCache,
   getInFlightRequests,
@@ -681,6 +682,11 @@ export function useCalendarEvents(
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [enabled, accessToken, providers.length, fetchEvents]);
+
+  // Task colors stay clear of the colors these events use
+  useEffect(() => {
+    noteCalendarEventColors(events.map((event) => event.calendarColor));
+  }, [events]);
 
   // Dev-only: log when enabled, providers, or events change to confirm flow
   useEffect(() => {

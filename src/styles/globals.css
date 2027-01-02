@@ -1852,17 +1852,17 @@ span.planner-still-open {
 /* Day agenda on phones: tasks are outlined cards to tick off, events are solid blocks in their calendar's color. */
 .planner-agenda-list .planner-tl-item {
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--planner-bar) 45%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--planner-bar) 60%, var(--border));
   border-radius: 1rem;
-  background: color-mix(in srgb, var(--planner-bar) 5%, var(--card));
+  background: color-mix(in srgb, var(--planner-bar) 13%, var(--card));
 }
 .dark .planner-agenda-list .planner-tl-item {
-  background: color-mix(in srgb, var(--planner-bar) 10%, var(--card));
+  background: color-mix(in srgb, var(--planner-bar) 24%, var(--card));
 }
 .planner-agenda-list .planner-tl-item::before {
   display: none;
 }
-.planner-agenda-list .planner-check:not([data-done="true"])::before {
+.planner-tl-item .planner-check:not([data-done="true"])::before {
   border: 2px solid var(--planner-ring);
 }
 .planner-agenda-event {
@@ -2637,27 +2637,27 @@ span.planner-still-open {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Tick circle color; lifted in dark mode so the gray of low priority stays visible. */
+/* Tick circle color; lifted in dark mode so deep colors stay visible. */
 .planner-block,
-.planner-agenda-list .planner-tl-item,
+.planner-tl-item,
 .planner-task-chip {
-  --planner-ring: var(--planner-bar);
+  --planner-ring: var(--planner-bar, var(--muted-foreground));
 }
 .dark .planner-block,
-.dark .planner-agenda-list .planner-tl-item,
+.dark .planner-tl-item,
 .dark .planner-task-chip {
-  --planner-ring: color-mix(in srgb, var(--planner-bar) 72%, var(--foreground));
+  --planner-ring: color-mix(in srgb, var(--planner-bar, var(--muted-foreground)) 72%, var(--foreground));
 }
-/* Tasks: a light card with a tick circle, both in the priority color. */
+/* Tasks: a light card with a tick circle, both in the task's own color. */
 .planner-block[data-kind="task"] {
-  border: 1px solid color-mix(in srgb, var(--planner-bar) 45%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--planner-bar) 60%, var(--border));
   color: var(--foreground);
-  background: color-mix(in srgb, var(--planner-bar) 5%, var(--card));
+  background: color-mix(in srgb, var(--planner-bar) 13%, var(--card));
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   transition: box-shadow 140ms ease, border-color 140ms ease;
 }
 .dark .planner-block[data-kind="task"] {
-  background: color-mix(in srgb, var(--planner-bar) 10%, var(--card));
+  background: color-mix(in srgb, var(--planner-bar) 24%, var(--card));
 }
 .planner-block[data-kind="task"]:hover {
   border-color: var(--planner-bar);
@@ -2695,6 +2695,12 @@ span.planner-still-open {
   margin-top: 4px;
   padding: 0 6px;
   font-size: 8px;
+}
+.planner-block-open small .planner-priority {
+  height: 13px;
+  margin: 0 0 0 4px;
+  padding: 0 5px;
+  vertical-align: 1px;
 }
 /* The tap area is wider than the circle it draws. */
 .planner-block-check {
@@ -2822,11 +2828,11 @@ span.planner-still-open {
   background: var(--event-color, var(--planner-event-bar));
 }
 .planner-task-chip {
-  border: 1px solid color-mix(in srgb, var(--planner-bar) 55%, var(--border));
-  background: color-mix(in srgb, var(--planner-bar) 5%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--planner-bar) 60%, var(--border));
+  background: color-mix(in srgb, var(--planner-bar) 13%, var(--card));
 }
 .dark .planner-task-chip {
-  background: color-mix(in srgb, var(--planner-bar) 10%, var(--card));
+  background: color-mix(in srgb, var(--planner-bar) 24%, var(--card));
 }
 
 /* Task option sheet: shaded layer over the dialog, two tab edges stacked behind it, white cards on top. */

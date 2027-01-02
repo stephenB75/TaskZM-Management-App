@@ -2,13 +2,14 @@ import React from 'react';
 import { Icon } from '../Icon';
 import { usePomodoro } from '../../contexts/PomodoroContext';
 import { TaskCardInlinePomodoro } from '../TaskCardInlinePomodoro';
+import { useTaskColor } from '../../hooks/useTaskColor';
 import { useToggleTaskDone } from '../../hooks/useToggleTaskDone';
 import { getCategoryFromTags } from '../../lib/ai-config';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
 import { PLANNER_UI_TEXT } from '../../lib/navigation-constants';
 import { miniProjectLabel } from '../../lib/mini-project';
 import { plannerCategoryColor } from '../../lib/planner-chat';
-import { PlannerPriorityPill, plannerPriorityColor } from './PlannerPriorityPill';
+import { PlannerPriorityPill } from './PlannerPriorityPill';
 import { triggerSelectionHaptic } from '../../lib/native-haptics';
 import type { Task } from '../../types';
 
@@ -21,6 +22,7 @@ interface PlannerTaskRowProps {
 /** Timeline-style task row: completion check, when, title, then priority tag and category · duration. */
 export function PlannerTaskRow({ task, meta, onOpen }: PlannerTaskRowProps) {
   const { done, canToggle, toggle } = useToggleTaskDone(task);
+  const color = useTaskColor(task);
   const { getTimerState } = usePomodoro();
   const timer = getTimerState(task.id);
   const focusActive = !done && (timer.isRunning || timer.isPaused);
@@ -34,7 +36,7 @@ export function PlannerTaskRow({ task, meta, onOpen }: PlannerTaskRowProps) {
     <div
       className="planner-tl-item"
       data-done={done ? 'true' : undefined}
-      style={{ '--planner-bar': plannerPriorityColor(task.priority) } as React.CSSProperties}
+      style={{ '--planner-bar': color } as React.CSSProperties}
     >
       <button
         type="button"

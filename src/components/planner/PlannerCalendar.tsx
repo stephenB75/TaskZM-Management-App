@@ -3,6 +3,7 @@ import { calendarEventColorStyle } from '../../lib/calendar-event-color';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { Icon } from '../Icon';
 import { useTasks } from '../../contexts/TaskContext';
+import { useTaskColor } from '../../hooks/useTaskColor';
 import { useToggleTaskDone } from '../../hooks/useToggleTaskDone';
 import { useSheetItem } from '../../hooks/useSheetItem';
 import { useCalendarEvents, type CalendarEvent } from '../../hooks/useCalendarEvents';
@@ -28,7 +29,7 @@ import { TaskDialog } from '../TaskDialog';
 import { MonthCalendarView } from '../MonthCalendarView';
 import { SwipeToComplete } from '../SwipeToComplete';
 import { PlannerTaskRow } from './PlannerTaskRow';
-import { PlannerPriorityPill, plannerPriorityColor } from './PlannerPriorityPill';
+import { PlannerPriorityPill } from './PlannerPriorityPill';
 import type { Task } from '../../types';
 
 const TEXT = PLANNER_UI_TEXT.calendar;
@@ -274,11 +275,14 @@ function blockFrame(block: PositionedBlock): React.CSSProperties {
 const isCompactBlock = (block: PositionedBlock) => block.height < PLANNER_LAYOUT.blockCompactMaxPx;
 const hasDetailLine = (block: PositionedBlock) => block.height >= PLANNER_LAYOUT.blockDetailMinPx;
 
-/** Light card with a tick circle in the priority color. */
+/** Light card in the task's own color, with a tick circle. */
 function WeekTaskBlock({ block, onOpen }: { block: PositionedBlock; onOpen: () => void }) {
   const task = block.task as Task;
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id });
   const { done, canToggle, toggle } = useToggleTaskDone(task);
+  const color = useTaskColor(task);
+  // A tall block has a line for the priority. Shorter ones only flag what is pressing, beside the time.
+  const pressing = task.priority === 'urgent' || task.priority === 'high';
   return (
     <div
       ref={setNodeRef}
@@ -292,12 +296,15 @@ function WeekTaskBlock({ block, onOpen }: { block: PositionedBlock; onOpen: () =
       style={{
         ...blockFrame(block),
         transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
-        ['--planner-bar' as string]: plannerPriorityColor(task.priority),
+        ['--planner-bar' as string]: color,
       }}
     >
       <button type="button" className="planner-block-open" onClick={onOpen} {...listeners} {...attributes}>
         <strong>{task.title}</strong>
-        <small>{taskMeta(task)}</small>
+        <small>
+          {taskMeta(task)}
+          {pressing && !hasDetailLine(block) ? <PlannerPriorityPill priority={task.priority} /> : null}
+        </small>
         {hasDetailLine(block) ? <PlannerPriorityPill priority={task.priority} /> : null}
       </button>
       <button

@@ -34,7 +34,7 @@ import { toast } from '../lib/toast-wrapper';
 import { DAYS_IN_WEEK, MINUTES_PER_HOUR, RECURRENCE_OCCURRENCE_ID_SUFFIX_COMPLETED, RECURRENCE_OCCURRENCE_ID_SUFFIX_SUBTASKS, RECURRENCE_SERIES_OCCURRENCE_SEPARATOR } from "../lib/business-constants";
 import { getCheckboxSizePxForWidth, getCheckboxVisualSizePxForWidth, NAV_BAR_BOTTOM_PADDING_MOBILE, MOBILE_PADDING_BOTTOM, PANEL_PADDING_BOTTOM, ICON_SIZE_LG, ICON_SIZE_XS, ICON_SIZE_SM, MAIN_BG_GRADIENT_CLASS, VIEWPORT_BREAKPOINTS } from "../lib/layout-constants";
 import { TASK_CARD_ICON_COLORS, MONTH_VIEW_LOW_PRIORITY_DARK_TEXT } from "../lib/task-card-constants";
-import { plannerPriorityColor } from "./planner/PlannerPriorityPill";
+import { useTaskColor } from "../hooks/useTaskColor";
 import { useTheme } from "../contexts/ThemeContext";
 import type { Task } from "../types";
 
@@ -70,6 +70,7 @@ function DraggableMonthTask({
   const isMobile = useIsMobile() || mobileMode;
   const { actualTheme } = useTheme();
   const isDark = actualTheme === "dark";
+  const taskColor = useTaskColor(task);
   const [checkboxSizePx, setCheckboxSizePx] = useState(() => getCheckboxSizePxForWidth(typeof window !== "undefined" ? window.innerWidth : VIEWPORT_BREAKPOINTS.desktop));
   const [visualSizePx, setVisualSizePx] = useState(() => getCheckboxVisualSizePxForWidth(typeof window !== "undefined" ? window.innerWidth : VIEWPORT_BREAKPOINTS.desktop));
   useEffect(() => {
@@ -99,7 +100,7 @@ function DraggableMonthTask({
       "transform 250ms cubic-bezier(0.25, 0.8, 0.25, 1)",
     opacity: isDragging ? 0.7 : 1,
     touchAction: isMobile ? "auto" : "none", // Allow normal touch on mobile
-    ["--planner-bar" as string]: plannerPriorityColor(task.priority),
+    ["--planner-bar" as string]: taskColor,
   };
 
   const handleToggleComplete = (e: React.MouseEvent) => {
