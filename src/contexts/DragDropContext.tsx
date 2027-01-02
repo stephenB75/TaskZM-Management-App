@@ -1,10 +1,10 @@
-import React, { createContext, useContext, useState, useMemo, ReactNode } from 'react';
+import React, { createContext, useContext, useRef, useState, useMemo, ReactNode } from 'react';
 import { DndContext, DragStartEvent, DragEndEvent, DragOverEvent, DragOverlay, closestCenter, pointerWithin, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTasks } from './TaskContext';
-import { useCalendarEventsByDate } from '../hooks/useCalendarEvents';
+import { useCalendarEventsByDate, useCalendarEventsLoader } from '../hooks/useCalendarEvents';
 import { KANBAN_TIME } from '../lib/kanban-constants';
 import { isTaskBlocked, getIncompleteDependencies, cn, getDateString, formatClockTime } from '../lib/utils';
-import { findNextAvailableSlot, formatTime, filterCalendarEventsForDayFromByDate, buildManualSchedulingSlotOptions } from '../lib/time-conflict';
+import { findNextAvailableSlot, formatTime, filterCalendarEventsForDay, filterCalendarEventsForDayFromByDate, buildManualSchedulingSlotOptions, toConflictCalendarEvents, type ConflictCalendarEvent } from '../lib/time-conflict';
 import { eventAt, taskAt } from '../lib/schedule-guard';
 import { TASK_DIALOG_UI_TEXT } from '../lib/task-dialog-constants';
 import { checkDailyLimit, getDailyHoursWarningLevel, getTaskMinutes } from '../lib/daily-hours-utils';
@@ -77,7 +77,7 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
   const { settings: aiSettings } = useAI();
   const [activeId, setActiveId] = useState<string | null>(null);
 
-  // Calendar events for conflict checks when dropping tasks (Today Agenda + Kanban columns)
+  // Calendar events for conflict checks when dropping tasks on the coming week. Later days are looked up on drop.
   const calendarConflictRange = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -91,6 +91,16 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
     calendarConflictRange.end,
     { enabled: true },
   );
+  const loadCalendarEvents = useCalendarEventsLoader();
+  const eventsOnDay = async (day: Date): Promise<ConflictCalendarEvent[]> => {
+    if (day >= calendarConflictRange.start && day <= calendarConflictRange.end) {
+      return filterCalendarEventsForDayFromByDate(calendarEventsByDate, day);
+    }
+    return filterCalendarEventsForDay(toConflictCalendarEvents(await loadCalendarEvents(day, day)), day);
+  };
+  /** Looking up a day's events can take a moment, and another task may have been placed by then. */
+  const latestTasks = useRef(tasks);
+  latestTasks.current = tasks;
   const [conflictDialogOpen, setConflictDialogOpen] = useState(false);
   const [pendingTaskUpdate, setPendingTaskUpdate] = useState<{
     taskId: string;
@@ -103,9 +113,9 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
   } | null>(null);
 
   /** What a task of this length would sit on at this time. */
-  const whatIsAt = (taskId: string, start: Date, minutes: number) => ({
-    event: eventAt(start, minutes, filterCalendarEventsForDayFromByDate(calendarEventsByDate, start))?.title,
-    task: taskAt(start, minutes, tasks, taskId)?.title,
+  const whatIsAt = (taskId: string, start: Date, minutes: number, events: ConflictCalendarEvent[]) => ({
+    event: eventAt(start, minutes, events)?.title,
+    task: taskAt(start, minutes, latestTasks.current, taskId)?.title,
   });
 
   // Initialize sensors once - useSensors hook is stable and won't cause re-renders
@@ -167,7 +177,7 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
     }
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
+  const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveId(null);
     document.body.classList.remove('dragging');
@@ -649,9 +659,10 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
       }
       
       // A free spot is used as dropped. A taken one gets the next free time, and the user picks.
-      const clash = whatIsAt(taskId, requestedTime, taskDuration);
+      const dayEvents = filterCalendarEventsForDayFromByDate(calendarEventsByDate, requestedTime);
+      const clash = whatIsAt(taskId, requestedTime, taskDuration, dayEvents);
       const isTaken = Boolean(clash.event || clash.task);
-      const calendarEventsForConflict = isTaken ? filterCalendarEventsForDayFromByDate(calendarEventsByDate, requestedTime) : [];
+      const calendarEventsForConflict = isTaken ? dayEvents : [];
       const finalTime = findNextAvailableSlot(
         taskId,
         requestedTime,
@@ -1043,14 +1054,15 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
     })();
 
     const effectiveRequested = requestedTime || startTime;
-    const clash = requestedTime ? whatIsAt(taskId, requestedTime, taskDuration) : { event: undefined, task: undefined };
+    const dayEvents = await eventsOnDay(targetDate);
+    const clash = requestedTime ? whatIsAt(taskId, requestedTime, taskDuration, dayEvents) : { event: undefined, task: undefined };
     const isFreeRequest = Boolean(requestedTime) && !clash.event && !clash.task;
-    const calendarEventsForConflict = isFreeRequest ? [] : filterCalendarEventsForDayFromByDate(calendarEventsByDate, targetDate);
+    const calendarEventsForConflict = isFreeRequest ? [] : dayEvents;
     const newDate = findNextAvailableSlot(
       taskId,
       effectiveRequested,
       taskDuration,
-      isFreeRequest ? [] : tasks,
+      isFreeRequest ? [] : latestTasks.current,
       buildManualSchedulingSlotOptions({
         ensureAfterCurrentTime: isTargetToday,
         categoryHours: categoryHours,

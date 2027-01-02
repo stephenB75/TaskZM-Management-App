@@ -1,20 +1,17 @@
 import { useState } from 'react';
 import { useTasks } from '../contexts/TaskContext';
 import { useAI } from '../contexts/AIContext';
-import { useCalendar } from '../contexts/CalendarContext';
-import { useAuth } from '../contexts/AuthContext';
 import { isTaskBlocked, calculateDependencyDepth, getDateString, parseTaskScheduledDate } from '../lib/utils';
 import { KANBAN_TIME } from '../lib/kanban-constants';
 import { findNextAvailableSlot, filterCalendarEventsForDay, buildCalendarConflictBlocksForDay, scheduleBlocksConflict, buildAISchedulerSlotOptions, expandTaskBlockEndForSchedulingPrep, expandCalendarBlockForSchedulingPrep, aiSchedulingTaskBlockConflicts, toConflictCalendarEvents, type ConflictCalendarEvent } from '../lib/time-conflict';
 import { DEFAULT_TASK_WINDOW, settlePlan } from '../lib/schedule-guard';
-import { loadCalendarEvents } from './useCalendarEvents';
+import { useCalendarEventsLoader } from './useCalendarEvents';
 import { getCategoryHoursForTask, parseTimeToMinutes } from '../lib/category-hours-utils';
 import { getTaskHours, getTaskMinutes } from '../lib/daily-hours-utils';
 import { keepStepOrder } from '../lib/mini-project';
 import { logger } from '../lib/logger';
 import { TIMING_CONSTANTS } from '../lib/timing-constants';
 import { isDateInRecurrence } from '../lib/recurrence';
-import { resolveCalendarProvidersForFetch } from '../lib/calendar-status';
 import {
   MIN_HOURS_PER_DAY,
   DEFAULT_SCHEDULING_PERIOD_DAYS,
@@ -89,21 +86,12 @@ export interface ScheduleResult {
 export function useAIScheduler() {
   const { tasks, updateTask, hoursSettings } = useTasks();
   const { settings: aiSettings } = useAI();
-  const { calendarStatus } = useCalendar();
-  const { accessToken, user } = useAuth();
+  const loadCalendarEvents = useCalendarEventsLoader();
   const [isScheduling, setIsScheduling] = useState(false);
   
   /** The events the calendar views show, so the scheduler never books over one the user can see. */
-  const fetchCalendarEvents = async (startDate: Date, endDate: Date): Promise<ConflictCalendarEvent[]> => {
-    if (!accessToken) return [];
-    try {
-      const providers = resolveCalendarProvidersForFetch(calendarStatus, user?.id);
-      return toConflictCalendarEvents(await loadCalendarEvents(startDate, endDate, providers, accessToken));
-    } catch (error) {
-      logger.warn('Failed to fetch calendar events for scheduling:', error);
-      return [];
-    }
-  };
+  const fetchCalendarEvents = async (startDate: Date, endDate: Date): Promise<ConflictCalendarEvent[]> =>
+    toConflictCalendarEvents(await loadCalendarEvents(startDate, endDate));
 
   const getUnscheduledTasks = () => {
     // Consistent definition: unscheduled tasks are those with scheduledDate === null/undefined
