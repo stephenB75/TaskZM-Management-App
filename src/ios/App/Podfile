@@ -75,6 +75,19 @@ def mark_upgrade_checked!(project)
   attributes['LastSwiftUpdateCheck'] = check
 end
 
+# CocoaPods stamps its schemes with an old Xcode version, which also brings the prompt back.
+# It writes them after post_install, so this has to run from post_integrate.
+def mark_pod_schemes_upgrade_checked!(pods_project_path)
+  check = installed_xcode_upgrade_check
+  return unless check
+
+  Dir.glob(File.join(pods_project_path, '{xcuserdata/*,xcshareddata}', 'xcschemes', '*.xcscheme')).each do |path|
+    contents = File.read(path)
+    patched = contents.sub(/LastUpgradeVersion = "\d+"/, "LastUpgradeVersion = \"#{check}\"")
+    File.write(path, patched) unless patched == contents
+  end
+end
+
 def fix_cocoapods_script_phases(project)
   project.native_targets.each do |target|
     target.shell_script_build_phases.each do |phase|
@@ -382,4 +395,8 @@ post_install do |installer|
     mark_upgrade_checked!(aggregate_target.user_project)
     aggregate_target.user_project.save
   end
+end
+
+post_integrate do |installer|
+  mark_pod_schemes_upgrade_checked!(installer.sandbox.project_path)
 end
