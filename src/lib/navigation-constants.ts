@@ -193,29 +193,22 @@ export const PLANNER_UI_TEXT = {
     emptyHint: 'Ask the planner to fill this day.',
   },
   chat: {
-    eyebrow: 'Smart inbox',
     title: 'Auto Scheduler',
+    stagesLabel: 'How it works',
+    stages: { dump: 'Dump', check: 'Check', save: 'Save' },
     plannerName: 'Auto Scheduler',
     you: 'You',
-    reschedule: 'Reschedule',
-    rescheduleOptions: {
-      day: { label: 'Day', hint: "Optimize today's blocks" },
-      week: { label: 'Week', hint: 'Balance this week' },
-      month: { label: 'Month', hint: 'Balance the next 4 weeks' },
-    } as Record<PlannerRescheduleRange, { label: string; hint: string }>,
     askTitle: 'Or ask me for something',
     suggestions: [
       'What is on today?',
       'Schedule my inbox',
-      'Rebalance my week',
-      'Reset my day',
     ],
     openTask: 'Open task',
     draftsTitle: 'Here is how I sorted it',
     draftsHint: 'Nothing is saved yet. Tap anything to change it.',
     accept: 'Accept',
     skip: 'Skip',
-    acceptAll: 'Accept all',
+    acceptAll: (count: number) => `Accept all ${count}`,
     priorityLabels: { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' },
     categoryLabels: { work: 'Work', personal: 'Personal', projects: 'Projects' },
     skipAll: 'Skip all',
@@ -231,6 +224,21 @@ export const PLANNER_UI_TEXT = {
     dueOn: (day: string) => `Due ${day}`,
     estimate: (minutes: number) =>
       minutes >= MINUTES_PER_HOUR ? `${Number((minutes / MINUTES_PER_HOUR).toFixed(1))}h` : `${minutes}m`,
+  },
+  /** Moves tasks that already have a time, as opposed to sorting new thoughts. */
+  reschedule: {
+    title: 'Reschedule',
+    hint: "New times for what's planned",
+    rangeLabel: 'What to reschedule',
+    ranges: { day: 'Today', week: 'This week', month: 'This month' } as Record<PlannerRescheduleRange, string>,
+    move: (count: number) => `Reschedule ${plural(count, 'task')}`,
+    nothing: {
+      day: 'Nothing planned today',
+      week: 'Nothing planned this week',
+      month: 'Nothing planned this month',
+    } as Record<PlannerRescheduleRange, string>,
+    behind: 'Running behind?',
+    resetDay: 'Reset my day',
   },
   /** Where the user unloads their head. Deliberately not worded or styled like a task field. */
   thoughts: {
