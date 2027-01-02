@@ -19,10 +19,7 @@ TaskZM uses one codebase in `src/` for web (Railway), iOS, and Android (Capacito
 
 ## Version and store releases
 
-When bumping [`src/lib/version.ts`](src/lib/version.ts) for a store build:
-
-- Update `APP_VERSION`, `BUILD_NUMBER`, `VERSION_NAME`, `VERSION_DATE`, and add a `VERSION_HISTORY` entry.
-- Keep root [`package.json`](package.json) and [`src/package.json`](src/package.json) `version` in sync with `APP_VERSION`.
+- When a change gives people a new feature or a redesigned screen, run **`npm run release`** in the same pull request. Levels: [`docs/VERSIONING.md`](docs/VERSIONING.md). Never edit version numbers by hand.
 - Run **`npm run mobile:build`** (includes `sync-mobile-version`, service worker, build, cap sync).
 - For same semver, new upload only: **`npm run bump:build`** then **`npm run mobile:build`**.
 

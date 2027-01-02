@@ -61,15 +61,9 @@ npm run mobile:assets
 npm run cap:sync
 ```
 
-## Version sync checklist
+## Version
 
-When releasing a new version, update **all** of:
-
-1. [`src/lib/version.ts`](../src/lib/version.ts) — `APP_VERSION`, `BUILD_NUMBER`
-2. [`src/package.json`](../src/package.json) — `version`
-3. Root [`package.json`](../package.json) — `version`
-4. iOS / Android native versions — run from repo root: `npm run sync-mobile-version` (reads `src/lib/version.ts`)
-5. Service worker cache — updated automatically by `npm run mobile:build`
+Raise the version with `npm run release` (see [VERSIONING.md](./VERSIONING.md)). It updates the web, iOS and Android versions together.
 
 Then from repo root:
 

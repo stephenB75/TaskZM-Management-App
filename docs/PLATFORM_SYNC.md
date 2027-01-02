@@ -40,12 +40,8 @@ Then:
 
 When submitting a new iOS or Android build:
 
-1. Update [`src/lib/version.ts`](../src/lib/version.ts):
-   - `APP_VERSION` (semver)
-   - `BUILD_NUMBER` (e.g. `YYYYMMDD-N`)
-   - `VERSION_NAME`, `VERSION_DATE`, `VERSION_HISTORY` entry
-2. Match version in root and `src/package.json`
-3. Run:
+1. If the version has not been raised yet, run `npm run release` (see [VERSIONING.md](./VERSIONING.md))
+2. Run:
 
 ```bash
 npm run mobile:build
@@ -66,6 +62,7 @@ npm run mobile:build
 |---------|---------|
 | `npm run sync:platforms` | Build web + cap sync (most common after changes) |
 | `npm run mobile:build` | Version sync + build + cap sync (store releases) |
+| `npm run release` | Raise the app version everywhere, with release notes |
 | `npm run bump:build` | Increment `BUILD_NUMBER` + sync native version fields |
 | `npm run sync-mobile-version` | Copy `version.ts` → iOS/Android only |
 | `cd src && npm run cap:ios` | Open Xcode |

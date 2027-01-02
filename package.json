@@ -1,6 +1,6 @@
 {
   "name": "TaskZM Management App",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "private": true,
   "dependencies": {
     "@capacitor/core": "^6.2.0",
@@ -89,6 +89,7 @@
     "check:release": "node scripts/check-store-release.js",
     "mobile:build": "bash scripts/icloud-guard.sh && npm run check:release && npm run sync-mobile-version && node scripts/update-service-worker-cache.js && npm run build --prefix src && node scripts/write-build-info.js && npm run cap:sync --prefix src && bash scripts/icloud-guard.sh",
     "icloud:clean": "bash scripts/icloud-guard.sh",
+    "release": "node scripts/release.js",
     "bump:build": "node scripts/bump-build-number.js",
     "mobile:assets": "npx --yes @capacitor/assets@3.0.5 generate --assetPath src/assets --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#1a1a1a' --splashBackgroundColor '#ffffff' --splashBackgroundColorDark '#1a1a1a'",
     "sync-ios-version": "node scripts/sync-ios-xcode-version.js",
