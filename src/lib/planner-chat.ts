@@ -3,7 +3,7 @@
  * Scheduling itself always goes through useAIScheduler (daily limits, category hours, calendar events).
  */
 
-import { PLANNER_ANALYSIS_CONFIG, PLANNER_CHAT_CONFIG, PLANNER_PROJECT_CONFIG, type PlannerProjectKind } from './ai-config';
+import { PLANNER_ANALYSIS_CONFIG, PLANNER_CHAT_CONFIG, PLANNER_PROJECT_CONFIG, PLANNER_THOUGHTS_CONFIG, type PlannerProjectKind } from './ai-config';
 import {
   DAYS_IN_WEEK,
   DEFAULT_PROJECT_ID,
@@ -28,6 +28,7 @@ import {
   estimateWithSubtasks,
   extractEmbeddedAction,
   improveTitle,
+  impliedAction,
   isFactSentence,
   isNoteSentence,
   isPleasantry,
@@ -59,9 +60,21 @@ export interface PlannerDraft {
    * Date/time the user wrote ("tomorrow at 3pm"); a time books the task there, a day sets its due date.
    * `suggested` marks a time the enhanced AI proposed, which only stands when it fits category hours.
    */
-  when?: { date: string; hasTime: boolean; suggested?: boolean };
-  /** Steps the planner found or suggested; created as subtasks when the draft is accepted. */
+  when?: { date: string; hasTime: boolean; suggested?: boolean; /** "by Friday": a deadline, not the day to do it. */ by?: boolean };
+  /** Steps the planner found or suggested; created as subtasks when the draft is accepted. A draft with steps is a mini project. */
   subtasks?: string[];
+  /** The steps are the planner's guess, so it checks them with the user. */
+  stepsSuggested?: boolean;
+  /** Time the draft will be booked at if accepted now. */
+  slot?: string;
+  /** The user wrote or picked `slot`; the planner never moves it. */
+  slotPinned?: boolean;
+  /** No open time was found. Cleared when something that affects the search changes. */
+  slotMissing?: boolean;
+  /** The user wants it in the Inbox without a time. */
+  noSlot?: boolean;
+  /** What the enhanced planner wants to know about this item. */
+  question?: string;
   /** Cleaned full sentence kept as the task description when the title had to be shortened. */
   notes?: string;
 }
@@ -82,6 +95,14 @@ export function detectPlannerIntent(text: string): PlannerIntent {
   }
   if (PLANNER_CHAT_CONFIG.questionPattern.test(trimmed)) return { kind: 'question' };
   return { kind: 'drafts', drafts: parsePlannerDrafts(trimmed) };
+}
+
+/** True when the item has a deadline within the next few days. */
+function isDueSoon(when: PlannerDraft['when']): boolean {
+  if (!when?.by) return false;
+  const limit = endOfDay(new Date());
+  limit.setDate(limit.getDate() + PLANNER_THOUGHTS_CONFIG.highPriorityDeadlineDays);
+  return new Date(when.date) <= limit;
 }
 
 function inferPriority(title: string): TaskPriority {
@@ -155,7 +176,7 @@ export function estimateDraftMinutes(draft: PlannerDraft): number {
  * One draft from one task's text: tidied title, estimate, and subtasks only when the task needs them.
  * `allowGeneralSteps` gives projects that fit no template the general project steps.
  */
-function buildDraft(rawSource: string, explicitSteps?: string[], allowGeneralSteps = false): PlannerDraft | null {
+export function buildDraft(rawSource: string, explicitSteps?: string[], allowGeneralSteps = false): PlannerDraft | null {
   const source = normalizeShorthand(rawSource);
   const listedSteps = explicitSteps?.slice(0, PLANNER_ANALYSIS_CONFIG.maxSubtasks);
   const inline = listedSteps?.length ? { title: source, steps: listedSteps } : splitInlineSteps(source);
@@ -173,15 +194,27 @@ function buildDraft(rawSource: string, explicitSteps?: string[], allowGeneralSte
     priority: inferPriority(source),
     category: inferCategory(source),
     estimatedMinutes: 0,
-    ...(when && keepsWhen ? { when: { date: when.date.toISOString(), hasTime: when.hasTime } } : {}),
+    ...(when && keepsWhen ? {
+      when: {
+        date: when.date.toISOString(),
+        hasTime: when.hasTime,
+        ...(PLANNER_CHAT_CONFIG.when.deadlinePattern.test(source) ? { by: true } : {}),
+      },
+    } : {}),
   };
-  const baseMinutes = Math.round(estimateTaskHours({ ...draftToTask(draft), estimatedTime: null }) * MINUTES_PER_HOUR);
+  if (draft.priority === DEFAULT_TASK_PRIORITY && isDueSoon(draft.when)) draft.priority = 'high';
+  const floorMinutes = PLANNER_THOUGHTS_CONFIG.minimumEstimates.find(({ pattern }) => pattern.test(title))?.minutes ?? 0;
+  const baseMinutes = Math.max(
+    floorMinutes,
+    Math.round(estimateTaskHours({ ...draftToTask(draft), estimatedTime: null }) * MINUTES_PER_HOUR),
+  );
   const statedMinutes = explicitMinutes(source);
   const suggestion = inline
     ? null
     : suggestSubtasksIfNeeded(title, source, { explicitMinutes: statedMinutes, allowGeneral: allowGeneralSteps });
   const subtasks = cleanSteps(inline?.steps ?? suggestion?.steps ?? [], title);
   if (subtasks.length > 0) draft.subtasks = subtasks;
+  if (subtasks.length > 0 && !inline) draft.stepsSuggested = true;
   draft.estimatedMinutes =
     statedMinutes ??
     (subtasks.length > 0 ? estimateWithSubtasks(baseMinutes, subtasks.length, suggestion?.minutesPerStep) : baseMinutes);
@@ -215,16 +248,25 @@ export interface ChatDraftsResult {
   skipped: number;
 }
 
+/** A thought that states a problem becomes the to-do it implies, with the original wording kept as a note. */
+function draftFromThought(piece: string): PlannerDraft | null {
+  const implied = impliedAction(piece);
+  if (!implied) return null;
+  const draft = buildDraft(implied, undefined, true);
+  return draft ? { ...draft, notes: asDetailSentence(piece) } : null;
+}
+
 /** Drafts from a chat message; remarks and facts are left out instead of becoming tasks. */
 export function parseChatDrafts(text: string): ChatDraftsResult {
   const drafts: PlannerDraft[] = [];
   let skipped = 0;
   for (const piece of linePieces(text)) {
-    if (isContextSentence(piece)) {
+    const implied = draftFromThought(piece);
+    if (!implied && isContextSentence(piece)) {
       skipped += 1;
       continue;
     }
-    const draft = buildDraft(piece);
+    const draft = implied ?? buildDraft(piece, undefined, true);
     if (!draft) continue;
     drafts.push(draft);
     if (drafts.length >= PLANNER_CHAT_CONFIG.maxDraftsPerMessage) break;
@@ -249,17 +291,16 @@ export function projectKind(text: string): PlannerProjectKind {
   return kinds.find(([, pattern]) => pattern.test(text))?.[0] ?? 'general';
 }
 
-/** A single drafted goal that is big enough to ask about scope and deadline before drafting it. */
-export function isProjectDraft(source: string, draft: PlannerDraft): boolean {
-  if (splitInlineSteps(source)) return false;
-  if (draft.title.trim().split(/\s+/).length < PLANNER_PROJECT_CONFIG.minTitleWords) return false;
-  return PLANNER_PROJECT_CONFIG.projectPattern.test(draft.title);
+/** A long or many-line message is someone unloading their head, not a single request. */
+export function looksLikeThoughtDump(text: string): boolean {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim()).length;
+  return lines >= PLANNER_THOUGHTS_CONFIG.dumpMinLines || text.trim().length >= PLANNER_THOUGHTS_CONFIG.dumpMinChars;
 }
 
 export interface BrainDumpResult {
   drafts: PlannerDraft[];
-  /** Sentences left out because they read like notes or feelings. */
-  skippedNotes: number;
+  /** Thoughts that don't ask for anything; shown to the user so nothing they wrote is lost. */
+  setAside: string[];
   /** Tasks left out because they repeat one in the dump or one already open. */
   skippedDuplicates: number;
   /** Facts from the notes kept as details on the task they follow. */
@@ -321,7 +362,7 @@ function groupBrainDump(text: string): BrainDumpBlock[] {
 export function parseBrainDump(text: string, existingTitles: string[] = []): BrainDumpResult {
   const seen = new Set(existingTitles.map(taskTitleKey));
   const drafts: PlannerDraft[] = [];
-  let skippedNotes = 0;
+  const setAside: string[] = [];
   let skippedDuplicates = 0;
   let details = 0;
   let lastDraft: PlannerDraft | null = null;
@@ -345,7 +386,6 @@ export function parseBrainDump(text: string, existingTitles: string[] = []): Bra
     if (block.afterBlank) inSignature = false;
     if (inSignature || isSignOff(block.text)) {
       inSignature = true;
-      skippedNotes += 1;
       continue;
     }
     if (block.steps.length > 0) {
@@ -354,8 +394,14 @@ export function parseBrainDump(text: string, existingTitles: string[] = []): Bra
     }
     for (const piece of linePieces(block.text)) {
       if (drafts.length >= PLANNER_CHAT_CONFIG.maxDraftsPerBrainDump) break;
-      if (isPleasantry(piece) || isNoteSentence(piece)) {
-        skippedNotes += 1;
+      if (isPleasantry(piece)) continue;
+      const implied = draftFromThought(piece);
+      if (implied) {
+        push(implied);
+        continue;
+      }
+      if (isNoteSentence(piece)) {
+        setAside.push(asDetailSentence(piece));
         continue;
       }
       if (isFactSentence(piece)) {
@@ -364,14 +410,14 @@ export function parseBrainDump(text: string, existingTitles: string[] = []): Bra
           target.notes = [target.notes, asDetailSentence(piece)].filter(Boolean).join(' ');
           details += 1;
         } else {
-          skippedNotes += 1;
+          setAside.push(asDetailSentence(piece));
         }
         continue;
       }
       push(buildDraft(piece, undefined, true));
     }
   }
-  return { drafts, skippedNotes, skippedDuplicates, details };
+  return { drafts, setAside: setAside.slice(0, PLANNER_THOUGHTS_CONFIG.maxSetAside), skippedDuplicates, details };
 }
 
 export function endOfDay(date: Date): Date {

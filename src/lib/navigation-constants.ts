@@ -195,9 +195,7 @@ export const PLANNER_UI_TEXT = {
       week: { label: 'Week', hint: 'Balance this week' },
       month: { label: 'Month', hint: 'Balance the next 4 weeks' },
     } as Record<PlannerRescheduleRange, { label: string; hint: string }>,
-    emptyTitle: 'What do you need to get done?',
-    emptyHint:
-      'Describe what you need to do, update a task ("push the report to Friday"), or plan a bigger project.',
+    askTitle: 'Or ask me for something',
     suggestions: [
       'What is on today?',
       'Schedule my inbox',
@@ -205,83 +203,156 @@ export const PLANNER_UI_TEXT = {
       'Reset my day',
     ],
     openTask: 'Open task',
-    draftsTitle: 'Draft tasks to confirm',
-    draftSubtasks: 'Subtasks',
+    draftsTitle: 'Here is how I sorted it',
+    draftsHint: 'Nothing is saved yet. Tap anything to change it.',
     accept: 'Accept',
     skip: 'Skip',
     acceptAll: 'Accept all',
+    priorityLabels: { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' },
+    categoryLabels: { work: 'Work', personal: 'Personal', projects: 'Projects' },
     skipAll: 'Skip all',
-    composerPlaceholder: 'Add tasks or ask the planner…',
-    addContext: 'Idea & Suggestive Tasks Dropbox',
-    contextHint: 'Paste raw notes, an email, or everything on your mind. The planner pulls out the real action items, keeps facts as details on the task they belong to, groups steps into subtasks, and skips anything already on your list. Nothing is saved until you accept it.',
-    contextPlaceholder: 'Notes, an email, or everything on your mind…',
-    analyzeContext: 'Turn into tasks',
+    composerPlaceholder: 'Ask, or change a task…',
+    answerPlaceholder: 'Type your answer…',
     send: 'Send',
     voiceStart: 'Dictate',
     voiceStop: 'Stop dictation',
     footer: 'On-device planner',
     footerEnhanced: 'Enhanced AI planner',
-    thinking: 'Planning…',
+    thinking: 'Sorting…',
     clear: 'Clear chat',
     dueOn: (day: string) => `Due ${day}`,
     estimate: (minutes: number) =>
       minutes >= MINUTES_PER_HOUR ? `${Number((minutes / MINUTES_PER_HOUR).toFixed(1))}h` : `${minutes}m`,
   },
+  /** Where the user unloads their head. Deliberately not worded or styled like a task field. */
+  thoughts: {
+    title: 'Thought dump',
+    hint: "Empty your head here. Messy is fine, and it doesn't have to be a task.",
+    placeholder: "The car is making that noise again, mom's birthday is soon and I have no plan, should really redo my website, pay the electric bill…",
+    promise: "I'll sort it, turn the bigger things into mini projects, and check with you before anything is saved.",
+    sort: 'Sort my thoughts',
+    open: 'Dump more thoughts',
+    close: 'Back to chat',
+    setAsideTitle: 'Set aside',
+    setAsideHint: "These didn't sound like something to do.",
+    makeTask: 'Make it a task',
+    dismiss: 'Dismiss',
+  },
+  draftCard: {
+    task: 'Task',
+    project: 'Mini project',
+    editTitle: 'Edit title',
+    suggestedTime: (when: string) => `Suggested: ${when}`,
+    findingTime: 'Finding a time…',
+    noTime: 'No open time found. Pick one',
+    pickTime: 'Pick a time',
+    inboxOnly: 'Inbox, no time yet',
+    timeLabel: 'Day and time',
+    anotherDay: 'Try another day',
+    findTime: 'Find me a time',
+    leaveInInbox: 'Leave it in the Inbox',
+    overlaps: (title: string) => `Overlaps "${title}"`,
+    afterDue: 'After the due date',
+    priority: 'Priority',
+    duration: 'How long',
+    category: 'Category',
+    noCategory: 'No category',
+    due: 'Due date',
+    removeDue: 'Remove due date',
+    note: 'Note',
+    steps: 'Steps',
+    step: (index: number) => `Step ${index}`,
+    newStep: 'Add a step',
+    removeStep: (title: string) => `Remove step: ${title}`,
+    makeProject: 'Break into steps',
+    makeTask: 'Make it one task',
+  },
+  questions: {
+    eyebrow: (index: number, total: number) => (total > 1 ? `Quick check ${index} of ${total}` : 'Quick check'),
+    skip: 'Skip',
+    skipAll: 'No more questions',
+    topic: (title: string) => `"${title}" is on your mind. What do you need to do about it?`,
+    steps: (title: string, kind: 'build' | 'event' | 'launch' | 'move' | 'general') =>
+      `"${title}" sounds like more than one step, so I made it a mini project. ${
+        kind === 'build'
+          ? 'Do these steps fit, or which pages, features or parts does it need?'
+          : kind === 'event'
+            ? 'Do these steps fit, or what else needs sorting out?'
+            : kind === 'launch'
+              ? 'Do these steps fit, or what has to be ready before it goes out?'
+              : kind === 'move'
+                ? 'Do these steps fit, or which rooms or areas are involved?'
+                : 'Do these steps fit, or what does it really involve?'
+      }`,
+    deadline: (title: string) => `Does "${title}" need to be done by a certain day?`,
+    values: { keep: 'Keep it as is', notTask: 'Not a task' },
+    replies: {
+      topic: [
+        { label: 'Keep it as is', value: 'Keep it as is' },
+        { label: 'Not a task', value: 'Not a task' },
+      ],
+      steps: [
+        { label: 'Steps look right', value: 'Looks good' },
+        { label: "It's just one task", value: "It's just one task" },
+      ],
+      deadline: [
+        { label: 'Within a week', value: 'in 7 days' },
+        { label: 'Within a month', value: 'in 30 days' },
+        { label: 'No deadline', value: 'No deadline' },
+      ],
+    },
+    sortOut: (title: string) => `Sort out ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
+    about: (title: string) => `About: ${title}.`,
+    kept: (title: string) => `Okay, "${title}" stays as it is.`,
+    dropped: (title: string) => `Got it, I let "${title}" go.`,
+    clarified: (title: string) => `Got it. I made that "${title}".`,
+    becameProject: (title: string, steps: number) => `That's ${plural(steps, 'step')}, so "${title}" is a mini project now.`,
+    noted: (title: string) => `Good to know. I added that as a note on "${title}".`,
+    singleTask: (title: string) => `Okay, "${title}" is one task.`,
+    stepsKept: (steps: number) => `Great, keeping ${steps === 1 ? 'that step' : `those ${steps} steps`}.`,
+    stepsSet: (steps: number) => `Updated. It has ${plural(steps, 'step')} now.`,
+    stepsAgain: 'List the steps separated by commas, say "add…" or "remove…" to change one, or tap a choice.',
+    noDeadline: 'No deadline, no pressure.',
+    deadlineSet: (day: string) => `Due ${day}. I'll look for a time before then.`,
+    deadlineAgain: 'I didn\'t catch a date. Try "Nov 15", "next Friday" or "in 10 days", or tap "No deadline".',
+    done: "That's all I wanted to check. Change anything you like, then accept what you want to keep.",
+    stopped: 'No more questions. Everything is still here to change or accept.',
+  },
   replies: {
-    drafted: (count: number, withSteps = 0) =>
+    draftPriority: (title: string, priority: string) => `"${title}" is ${priority} priority now.`,
+    draftTime: (title: string, when: string) => `"${title}" is set for ${when}.`,
+    draftDay: (title: string, day: string) => `I'll look for a time for "${title}" on ${day}.`,
+    draftDuration: (title: string, estimate: string) => `"${title}" will get ${estimate}.`,
+    draftSteps: (title: string, steps: number) => `"${title}" has ${plural(steps, 'step')} now.`,
+    draftInbox: (title: string) => `"${title}" will go to your Inbox without a time.`,
+    drafted: (count: number, projects = 0) =>
       [
         count === 1
-          ? "I drafted 1 task. Accept it and I'll find it a time."
-          : `I drafted ${plural(count, 'task')}. Accept the ones you want and I'll find each a time.`,
-        withSteps === 0
-          ? ''
-          : count === 1
-            ? 'I broke it into smaller steps.'
-            : `${plural(withSteps, 'bigger task')} ${withSteps === 1 ? 'is' : 'are'} broken into subtasks.`,
+          ? projects === 1
+            ? 'That sounds like a mini project, so I broke it into steps.'
+            : "Here's that as a task."
+          : `I made ${plural(count, 'task')} out of that.`,
+        count > 1 && projects > 0 ? `${projects === 1 ? '1 is' : `${projects} are`} big enough to be ${projects === 1 ? 'a mini project' : 'mini projects'} with steps.` : '',
+        `Check the details, then accept ${count === 1 ? 'it' : 'what you want to keep'}.`,
       ]
         .filter(Boolean)
         .join(' '),
     nothingFound: "I couldn't find any tasks in that. Try one task per line.",
     smallTalk: 'I\'m here. Tell me what you need to get done, or ask me to change a task, like "move the report to Friday" or "I finished the invoice".',
     contextOnly:
-      "That reads like context rather than a task, so I didn't add anything. Tell me what you want to do about it, or paste your notes into the Idea & Suggestive Tasks Dropbox and I'll pull out the tasks.",
+      "That reads like context rather than a task, so I didn't add anything. Tell me what you want to do about it, or put it all in the thought dump and I'll sort it.",
     skippedContext: (count: number) => `I left out ${plural(count, 'line')} that read like context, not tasks.`,
     alreadyOnList: (title: string) => `"${title}" is already on your list, so I didn't add it again.`,
-    projectScope: (title: string, kind: 'build' | 'event' | 'launch' | 'move' | 'general') =>
-      `Let's plan "${title}". ${
-        kind === 'build'
-          ? 'What pages, features or parts does it need?'
-          : kind === 'event'
-            ? 'What needs sorting out: venue, guests, travel, food, anything else?'
-            : kind === 'launch'
-              ? 'What are you launching, and what has to be ready before it goes out?'
-              : kind === 'move'
-                ? 'Which rooms or areas are involved, and is anyone helping?'
-                : 'What are the main pieces of work or deliverables?'
-      } List them and I'll make each one a subtask, or say "suggest" and I'll use typical steps.`,
-    projectScopeAgain: 'List the steps separated by commas or new lines, say "suggest" for typical steps, or "cancel" to stop.',
-    projectDeadline: (title: string) => `When does "${title}" need to be done? Give me a date like "Nov 15" or "next Friday", or say "no deadline".`,
-    projectDeadlineAgain: 'I didn\'t catch a date. Try "Nov 15", "next Friday" or "in 10 days", or say "no deadline".',
-    projectReady: (title: string, steps: number) =>
-      `Here's "${title}" with ${plural(steps, 'subtask')}. Accept it below and I'll find it time before the deadline.`,
-    projectCancelled: "Okay, I've dropped that plan.",
     dayReset: 'Let\'s make today smaller. Pick how much you have in you.',
     notesAdded: (title: string) => `Added that note to "${title}".`,
     enhancedUnavailable: "Enhanced AI isn't reachable right now, so I used the on-device planner.",
-    brainDump: ({ tasks, withSteps, notes, duplicates, details = 0 }: { tasks: number; withSteps: number; notes: number; duplicates: number; details?: number }) =>
+    thoughtsSorted: ({ tasks, projects, setAside, duplicates }: { tasks: number; projects: number; setAside: number; duplicates: number }) =>
       [
-        tasks === 0
-          ? "I couldn't find tasks in that. Try listing actions, like \"Email Sam about the invoice\"."
-          : `I turned that into ${plural(tasks, 'clean task')}.`,
-        withSteps === 0
-          ? ''
-          : withSteps === 1
-            ? '1 bigger task is broken into subtasks.'
-            : `${withSteps} bigger tasks are broken into subtasks.`,
-        details === 0 ? '' : `I kept ${plural(details, 'fact')} from your notes as ${details === 1 ? 'a detail' : 'details'} on the matching task.`,
-        notes === 0 ? '' : `I left out ${plural(notes, 'line')} that read like notes, not tasks.`,
-        duplicates === 0 ? '' : `${plural(duplicates, 'task')} ${duplicates === 1 ? 'was' : 'were'} already on your list, so I skipped ${duplicates === 1 ? 'it' : 'them'}.`,
-        tasks === 0 ? '' : "Review the drafts below and accept the ones you want. I'll find each a time.",
+        tasks + projects === 0
+          ? "I didn't hear anything you need to do in that."
+          : `I heard ${[tasks > 0 ? plural(tasks, 'task') : '', projects > 0 ? plural(projects, 'mini project') : ''].filter(Boolean).join(' and ')}.`,
+        setAside === 0 ? '' : `I set aside ${plural(setAside, 'thought')} that didn't sound like something to do.`,
+        duplicates === 0 ? '' : `${plural(duplicates, 'task')} ${duplicates === 1 ? 'was' : 'were'} already on your list, so I left ${duplicates === 1 ? 'it' : 'them'} out.`,
       ]
         .filter(Boolean)
         .join(' '),
@@ -290,6 +361,7 @@ export const PLANNER_UI_TEXT = {
     scheduledMany: (count: number) => `Booked ${plural(count, 'task')} into open slots.`,
     unplaced: (count: number) =>
       `${plural(count, 'task')} didn't fit inside your daily hours and stayed in the Inbox.`,
+    sentToInbox: (count: number) => `${plural(count, 'task')} went to your Inbox without a time, as you asked.`,
     inboxEmpty: 'Every open task already has a time.',
     rescheduled: (count: number, range: PlannerRescheduleRange) =>
       `Rebalanced ${plural(count, 'task')} across the ${range === 'day' ? 'day' : range === 'week' ? 'week' : 'month'}.`,

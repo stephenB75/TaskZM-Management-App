@@ -8,7 +8,7 @@ import { useTeam } from './TeamContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAIScheduler, type ScheduleResult } from '../hooks/useAIScheduler';
 import { hasReachedLimit, incrementAIUsage } from '../lib/ai-scheduler-usage';
-import { PLANNER_CHAT_CONFIG, PLANNER_ENHANCED_CONFIG, PLANNER_PROJECT_CONFIG } from '../lib/ai-config';
+import { PLANNER_CHAT_CONFIG, PLANNER_ENHANCED_CONFIG, PLANNER_PROJECT_CONFIG, PLANNER_THOUGHTS_CONFIG } from '../lib/ai-config';
 import { DAY_RESET_OPEN_EVENT, PLANNER_UI_TEXT, type PlannerRescheduleRange } from '../lib/navigation-constants';
 import {
   detectPlannerIntent,
@@ -16,7 +16,7 @@ import {
   endOfDay,
   estimateDraftMinutes,
   formatPlannedWhen,
-  isProjectDraft,
+  looksLikeThoughtDump,
   parseBrainDump,
   parseChatDrafts,
   parsePlannerDrafts,
@@ -24,7 +24,6 @@ import {
   plannerSummary,
   plannerTodayTaskIds,
   formatTaskWhen,
-  projectKind,
   startOfPlannerWeek,
   stripAssistantRequest,
   type PlannerCategory,
@@ -40,6 +39,7 @@ import {
   splitList,
   type PlannerCommand,
 } from '../lib/planner-commands';
+import { applyAnswer, isSeparateThought, questionsFor, questionText, type PlannerQuestion } from '../lib/planner-questions';
 import { getCategoryFromTags } from '../lib/ai-config';
 import { dayResetCandidates, splitDay, type DayEnergy, type DayResetPlan } from '../lib/day-reset';
 import { getActiveWorkspace } from '../lib/workspace-session';
@@ -73,7 +73,29 @@ interface PlannerChatValue {
   drafts: PlannerDraft[];
   busy: boolean;
   send: (text: string) => Promise<void>;
-  analyzeContext: (text: string) => void;
+  /** Sort raw thoughts into tasks, mini projects and things to set aside. */
+  sortThoughts: (text: string) => void;
+  /** Unsorted text in the thought dump, kept so nothing is lost when leaving the screen. */
+  thoughtText: string;
+  setThoughtText: (text: string) => void;
+  /** Thoughts that didn't sound like something to do. */
+  setAside: string[];
+  makeTaskFromThought: (thought: string) => void;
+  dismissThought: (thought: string) => void;
+  /** The question being asked now, if any. */
+  question: PlannerQuestion | null;
+  questionIndex: number;
+  questionTotal: number;
+  /** What the planner just said, shown with the next question so the reply isn't missed. */
+  questionLead: string;
+  answerQuestion: (answer: string, label?: string) => Promise<void>;
+  skipQuestion: () => void;
+  skipAllQuestions: () => void;
+  updateDraft: (id: string, patch: Partial<PlannerDraft>) => void;
+  /** Look for a time on a later day than the one suggested now. */
+  tryAnotherDay: (id: string) => Promise<void>;
+  /** False when auto scheduling is off or used up, so drafts get no suggested time. */
+  suggestsTimes: boolean;
   acceptDraft: (id: string) => Promise<void>;
   skipDraft: (id: string) => void;
   acceptAll: () => Promise<void>;
@@ -90,31 +112,67 @@ interface PlannerChatValue {
 
 const PlannerChatContext = createContext<PlannerChatValue | null>(null);
 
-/** A question the planner asked; the next reply answers it unless it reads like a new command. */
-type PlannerPending =
-  | { kind: 'projectScope'; draft: PlannerDraft; suggested: string[]; askDeadline: boolean }
-  | { kind: 'projectDeadline'; draft: PlannerDraft };
-
 interface StoredChat {
   messages: PlannerMessage[];
   drafts: PlannerDraft[];
-  pending?: PlannerPending | null;
+  /** Waiting to be asked, one at a time; the first is the current one. */
+  questions: PlannerQuestion[];
+  /** How many there were when this round started, for "2 of 4". */
+  questionTotal: number;
+  questionLead: string;
+  setAside: string[];
+  thoughtText: string;
 }
+
+const EMPTY_CHAT: StoredChat = { messages: [], drafts: [], questions: [], questionTotal: 0, questionLead: '', setAside: [], thoughtText: '' };
 
 function readStoredChat(key: string): StoredChat {
   try {
     const raw = window.localStorage.getItem(key);
-    if (!raw) return { messages: [], drafts: [] };
+    if (!raw) return EMPTY_CHAT;
     const parsed = JSON.parse(raw) as Partial<StoredChat>;
+    const list = <T,>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
+    const questions = list(parsed.questions);
     return {
-      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
-      drafts: Array.isArray(parsed.drafts) ? parsed.drafts : [],
-      // Older versions stored question kinds that no longer exist.
-      pending: parsed.pending?.draft ? parsed.pending : null,
+      messages: list(parsed.messages),
+      // Times found in an earlier visit may be taken or past by now, so they are looked up again.
+      drafts: list(parsed.drafts).map((draft) => (draft.slotPinned ? draft : clearSlot(pinStatedTime(draft)))),
+      questions,
+      questionTotal: Math.max(parsed.questionTotal ?? 0, questions.length),
+      questionLead: typeof parsed.questionLead === 'string' ? parsed.questionLead : '',
+      setAside: list(parsed.setAside),
+      thoughtText: typeof parsed.thoughtText === 'string' ? parsed.thoughtText : '',
     };
   } catch {
-    return { messages: [], drafts: [] };
+    return EMPTY_CHAT;
   }
+}
+
+function clearSlot(draft: PlannerDraft): PlannerDraft {
+  if (draft.slotPinned) return draft;
+  const { slot: _slot, slotMissing: _missing, ...rest } = draft;
+  return rest;
+}
+
+/** A time the user wrote ("friday 3pm") is booked as written. */
+function pinStatedTime(draft: PlannerDraft): PlannerDraft {
+  return draft.when?.hasTime && !draft.when.suggested && !draft.slot
+    ? { ...draft, slot: draft.when.date, slotPinned: true }
+    : draft;
+}
+
+/** Apply a change to a draft; anything that affects where it fits sends it back for a new suggested time. */
+function patchDraft(draft: PlannerDraft, patch: Partial<PlannerDraft>): PlannerDraft {
+  const next = { ...draft, ...patch };
+  if ('slot' in patch || 'noSlot' in patch) return next;
+  const raised = patch.priority !== undefined && patch.priority !== draft.priority && (patch.priority === 'high' || patch.priority === 'urgent');
+  const moves =
+    raised ||
+    next.estimatedMinutes !== draft.estimatedMinutes ||
+    next.category !== draft.category ||
+    next.when?.date !== draft.when?.date ||
+    next.when?.by !== draft.when?.by;
+  return moves ? pinStatedTime(clearSlot(next)) : next;
 }
 
 const PRIORITIES: readonly TaskPriority[] = ['low', 'medium', 'high', 'urgent'];
@@ -144,7 +202,8 @@ function toPlannerDraft(raw: EnhancedPlannerDraft): PlannerDraft | null {
     estimatedMinutes: 0,
     ...(raw.notes ? { notes: raw.notes } : {}),
     ...(when ? { when } : {}),
-    ...(subtasks.length > 0 ? { subtasks } : {}),
+    ...(subtasks.length > 0 ? { subtasks, stepsSuggested: true } : {}),
+    ...(raw.question?.trim() ? { question: raw.question.trim() } : {}),
   };
   const { minEstimateMinutes, maxEstimateMinutes } = PLANNER_ENHANCED_CONFIG;
   const estimate = raw.estimatedMinutes ?? 0;
@@ -231,6 +290,7 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
   const { teamMembers } = useTeam();
   const { canEditTask, canAssignTask, canCreateTask } = usePermissions();
   const lastTaskIdRef = useRef<string | null>(null);
+  const lastDraftIdRef = useRef<string | null>(null);
   const { settings: aiSettings } = useAI();
   const { user } = useAuth();
   const { hasFeature, features } = useSubscription();
@@ -251,22 +311,25 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
   const [busy, setBusy] = useState(false);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
+  /** Always the newest state, so several changes in one handler build on each other. */
   const stateRef = useRef(state);
-  stateRef.current = state;
+  const change = useCallback((update: (prev: StoredChat) => StoredChat) => {
+    const next = update(stateRef.current);
+    const draftIds = new Set(next.drafts.map((draft) => draft.id));
+    const questions = next.questions.filter((question) => draftIds.has(question.draftId));
+    stateRef.current = { ...next, questions, questionTotal: questions.length === 0 ? 0 : next.questionTotal };
+    setState(stateRef.current);
+  }, []);
 
   useEffect(() => {
-    setState(readStoredChat(storageKey));
-  }, [storageKey]);
+    change(() => readStoredChat(storageKey));
+  }, [change, storageKey]);
 
   useEffect(() => {
     try {
       window.localStorage.setItem(
         storageKey,
-        JSON.stringify({
-          messages: state.messages.slice(-PLANNER_CHAT_CONFIG.maxStoredMessages),
-          drafts: state.drafts,
-          pending: state.pending ?? null,
-        }),
+        JSON.stringify({ ...state, messages: state.messages.slice(-PLANNER_CHAT_CONFIG.maxStoredMessages) }),
       );
     } catch {
       // Storage full or unavailable: chat still works for this session.
@@ -274,15 +337,11 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
   }, [state, storageKey]);
 
   const say = useCallback((...next: PlannerMessage[]) => {
-    setState((prev) => ({
+    change((prev) => ({
       ...prev,
       messages: [...prev.messages, ...next].slice(-PLANNER_CHAT_CONFIG.maxStoredMessages),
     }));
-  }, []);
-
-  const setPending = useCallback((pending: PlannerPending | null) => {
-    setState((prev) => ({ ...prev, pending }));
-  }, []);
+  }, [change]);
 
   const canAutoSchedule = useCallback((): boolean => {
     if (!hasFeature('aiScheduler')) return false;
@@ -307,56 +366,143 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     }
   }, [say]);
 
-  /** Create tasks for drafts, booking each into the slot the scheduler picks when allowed. */
+  const schedulerRef = useRef(generateSchedulePlan);
+  schedulerRef.current = generateSchedulePlan;
+
+  /** A saved task or another draft that is booked over this draft's time. */
+  const overlapping = useCallback((draft: PlannerDraft, drafts: PlannerDraft[] = []): string | null => {
+    if (!draft.slot) return null;
+    const start = new Date(draft.slot);
+    const end = start.getTime() + draft.estimatedMinutes * MILLISECONDS_PER_MINUTE;
+    const saved = tasksRef.current.find((task) => {
+      if (!isOpenTask(task) || !task.scheduledDate) return false;
+      const other = new Date(task.scheduledDate);
+      return other.getTime() < end && start.getTime() < taskEnd(task, other);
+    });
+    if (saved) return saved.title;
+    return drafts.find((item) => {
+      if (item.id === draft.id || !item.slot) return false;
+      const other = new Date(item.slot).getTime();
+      return other < end && start.getTime() < other + item.estimatedMinutes * MILLISECONDS_PER_MINUTE;
+    })?.title ?? null;
+  }, []);
+
+  /** Open times for drafts inside category hours, daily limits and calendar events. Saves nothing. */
+  const findSlots = useCallback(async (drafts: PlannerDraft[], held: PlannerDraft[], after?: Date): Promise<Map<string, Date>> => {
+    const now = new Date();
+    const base = plannerScheduleWindow(now);
+    const groups = new Map<string, { startDate: Date; endDate: Date; drafts: PlannerDraft[] }>();
+    for (const draft of drafts) {
+      let { startDate, endDate } = base;
+      if (draft.when && !draft.when.hasTime) {
+        const day = new Date(draft.when.date);
+        if (endOfDay(day) >= now) {
+          if (draft.when.by) endDate = new Date(Math.min(endOfDay(day).getTime(), base.endDate.getTime()));
+          else {
+            startDate = new Date(Math.max(day.getTime(), base.startDate.getTime()));
+            endDate = endOfDay(day);
+          }
+        }
+      }
+      if (after) {
+        startDate = new Date(after);
+        startDate.setHours(0, 0, 0, 0);
+        startDate.setDate(startDate.getDate() + 1);
+        // The user asked for another day, so looking past the original range is fine.
+        if (startDate > endDate) endDate = plannerScheduleWindow(startDate).endDate;
+      }
+      const key = `${startDate.getTime()}-${endDate.getTime()}`;
+      const group = groups.get(key) ?? { startDate, endDate, drafts: [] };
+      group.drafts.push(draft);
+      groups.set(key, group);
+    }
+
+    const slots = new Map<string, Date>();
+    const heldTasks = held.filter((draft) => draft.slot).map((draft) => ({ ...draftToTask(draft), scheduledDate: draft.slot as string }));
+    const place = async (group: PlannerDraft[], range: { startDate: Date; endDate: Date }) => {
+      if (group.length === 0 || range.startDate > range.endDate) return;
+      const unplaced = group.map((draft) => ({ ...draftToTask(draft), scheduledDate: null }));
+      const result = await schedulerRef.current(unplaced, range, { forceCategoryHours: true, heldTasks });
+      for (const { task, scheduledDate } of result.scheduled) {
+        if (scheduledDate <= now || scheduledDate < range.startDate || scheduledDate > range.endDate) continue;
+        slots.set(task.id, scheduledDate);
+        heldTasks.push({ ...task, scheduledDate: scheduledDate.toISOString() });
+      }
+    };
+    // Tightest deadline first, so roomier drafts work around them.
+    for (const group of [...groups.values()].sort((a, b) => a.endDate.getTime() - b.endDate.getTime())) {
+      await place(group.drafts, group);
+      // The scheduler can only offer today's earlier hours late in the day; try again from tomorrow.
+      const tomorrow = new Date(Math.max(group.startDate.getTime(), base.startDate.getTime()));
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      await place(group.drafts.filter((draft) => !slots.has(draft.id)), { startDate: tomorrow, endDate: group.endDate });
+    }
+    return slots;
+  }, []);
+
+  const suggestsTimes = canAutoSchedule();
+
+  // Suggest a time for every draft that has none, after edits settle. Only the newest search may write its result.
+  const slotSearchKey = suggestsTimes
+    ? state.drafts
+        .filter((draft) => !draft.slot && !draft.slotMissing && !draft.noSlot)
+        .map((draft) => [draft.id, draft.estimatedMinutes, draft.category, draft.priority, draft.when?.date, draft.when?.by].join('|'))
+        .join('\n')
+    : '';
+  useEffect(() => {
+    if (!slotSearchKey) return;
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      const { drafts } = stateRef.current;
+      const waiting = drafts.filter((draft) => !draft.slot && !draft.slotMissing && !draft.noSlot);
+      findSlots(waiting, drafts.filter((draft) => draft.slot))
+        .catch((error) => {
+          logger.warn('Could not suggest times for drafts', error);
+          return new Map<string, Date>();
+        })
+        .then((slots) => {
+          if (stale) return;
+          const ids = new Set(waiting.map((draft) => draft.id));
+          change((prev) => ({
+            ...prev,
+            drafts: prev.drafts.map((draft) => {
+              if (!ids.has(draft.id) || draft.slot || draft.noSlot) return draft;
+              const slot = slots.get(draft.id);
+              return slot ? { ...draft, slot: slot.toISOString() } : { ...draft, slotMissing: true };
+            }),
+          }));
+        });
+    }, PLANNER_THOUGHTS_CONFIG.slotDelayMs);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [change, findSlots, slotSearchKey]);
+
+  /** Create tasks for drafts at the times shown on them. */
   const commitDrafts = useCallback(async (toCommit: PlannerDraft[]) => {
     if (toCommit.length === 0) return;
     const ids = new Set(toCommit.map((draft) => draft.id));
-    setState((prev) => ({ ...prev, drafts: prev.drafts.filter((draft) => !ids.has(draft.id)) }));
+    const remaining = stateRef.current.drafts.filter((draft) => !ids.has(draft.id));
+    change((prev) => ({ ...prev, drafts: prev.drafts.filter((draft) => !ids.has(draft.id)) }));
 
-    const slots = new Map<string, Date>();
-    // AI-suggested times outside category hours keep only their day; the scheduler picks the time.
-    const suggestedDays = new Map<string, Date>();
-    const newTasks = toCommit.map((draft) => {
-      const task = draftToTask(draft, user?.id);
-      if (!task.scheduledDate) return task;
-      const start = new Date(task.scheduledDate);
-      if (!draft.when?.suggested || fitsForcedCategoryHours(task, start, hoursSettings)) {
-        slots.set(task.id, start);
-        return task;
-      }
-      suggestedDays.set(task.id, start);
-      return { ...task, scheduledDate: null, dueDate: endOfDay(start).toISOString() };
-    });
-    const toPlace = newTasks.filter((task) => !slots.has(task.id));
     const autoSchedule = canAutoSchedule();
-    if (autoSchedule && toPlace.length > 0) {
-      countUsage();
-      const anyDay: Task[] = [];
-      const byDay = new Map<string, Task[]>();
-      for (const task of toPlace) {
-        const day = suggestedDays.get(task.id);
-        if (!day) {
-          anyDay.push(task);
-          continue;
-        }
-        const key = day.toDateString();
-        byDay.set(key, [...(byDay.get(key) ?? []), task]);
-      }
-      for (const group of byDay.values()) {
-        const day = suggestedDays.get(group[0].id) as Date;
-        const result = await generateSchedulePlan(group, { startDate: day, endDate: endOfDay(day) }, { forceCategoryHours: true });
-        result.scheduled.forEach((plan) => slots.set(plan.task.id, plan.scheduledDate));
-        anyDay.push(...group.filter((task) => !slots.has(task.id)));
-      }
-      if (anyDay.length > 0) {
-        const result = await generateSchedulePlan(anyDay, plannerScheduleWindow(new Date()), { forceCategoryHours: true });
-        result.scheduled.forEach((plan) => slots.set(plan.task.id, plan.scheduledDate));
+    const now = new Date();
+    // A suggested time that passed or was taken since it was shown is looked up again; a picked time always stands.
+    const ready = toCommit.filter((draft) => draft.slot && (draft.slotPinned || (new Date(draft.slot) > now && !overlapping(draft))));
+    const slots = new Map(ready.map((draft) => [draft.id, new Date(draft.slot as string)]));
+    const toPlace = toCommit.filter((draft) => !slots.has(draft.id) && !draft.noSlot);
+    if (autoSchedule) {
+      if (toCommit.some((draft) => !draft.slotPinned && !draft.noSlot)) countUsage();
+      const searchable = toPlace.filter((draft) => !draft.slotMissing);
+      if (searchable.length > 0) {
+        (await findSlots(searchable, [...ready, ...remaining])).forEach((slot, id) => slots.set(id, slot));
       }
     }
 
+    const newTasks = toCommit.map((draft) => draftToTask(draft, user?.id));
     for (const task of newTasks) {
-      const slot = slots.get(task.id);
-      await addTask({ ...task, scheduledDate: slot ? slot.toISOString() : null });
+      await addTask({ ...task, scheduledDate: slots.get(task.id)?.toISOString() ?? null });
     }
     lastTaskIdRef.current = newTasks[newTasks.length - 1].id;
 
@@ -365,11 +511,16 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
       const slot = slots.get(newTasks[0].id);
       say(message('planner', slot ? replies.scheduledOne(newTasks[0].title, formatPlannedWhen(slot)) : replies.addedToInbox(newTasks[0].title), newTasks[0].id));
     } else {
-      const unplaced = newTasks.length - slots.size;
-      say(message('planner', [slots.size > 0 ? replies.scheduledMany(slots.size) : '', unplaced > 0 ? replies.unplaced(unplaced) : ''].filter(Boolean).join(' ')));
+      const inbox = toCommit.filter((draft) => draft.noSlot).length;
+      const unplaced = newTasks.length - slots.size - inbox;
+      say(message('planner', [
+        slots.size > 0 ? replies.scheduledMany(slots.size) : '',
+        unplaced > 0 ? replies.unplaced(unplaced) : '',
+        inbox > 0 ? replies.sentToInbox(inbox) : '',
+      ].filter(Boolean).join(' ')));
     }
     if (!autoSchedule && toPlace.length > 0) say(message('planner', replies.aiUnavailable));
-  }, [addTask, canAutoSchedule, countUsage, generateSchedulePlan, hoursSettings, say, user?.id]);
+  }, [addTask, canAutoSchedule, change, countUsage, findSlots, overlapping, say, user?.id]);
 
   const scheduleInbox = useCallback(() => run(async () => {
     const { replies } = PLANNER_UI_TEXT;
@@ -669,15 +820,26 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     }
   }, [addAvailableTag, addTask, availableTags, canAssignTask, canAutoSchedule, canCreateTask, canEditTask, countUsage, generateSchedulePlan, hasFeature, hoursSettings, say, startTimer, teamMembers, updateTask, user?.id, user?.name]);
 
-  const addDrafts = useCallback((drafts: PlannerDraft[]) => {
-    const { replies } = PLANNER_UI_TEXT;
-    if (drafts.length === 0) {
-      say(message('planner', replies.nothingFound));
-      return;
-    }
-    setState((prev) => ({ ...prev, drafts: [...prev.drafts, ...drafts] }));
-    say(message('planner', replies.drafted(drafts.length, drafts.filter((draft) => draft.subtasks?.length).length)));
-  }, [say]);
+  /** Show new drafts and line up what to check about them. */
+  const addDrafts = useCallback((drafts: PlannerDraft[], questions: PlannerQuestion[], lead = '') => {
+    const placed = drafts.map((draft) => {
+      const pinned = pinStatedTime(draft);
+      if (!pinned.when?.hasTime || pinned.slotPinned) return pinned;
+      // A time the enhanced AI proposed is only a suggestion, and only when it fits category hours.
+      const { date } = pinned.when;
+      const start = new Date(date);
+      const suggestion: PlannerDraft = { ...pinned, when: undefined, slot: date };
+      const fits = start > new Date() && fitsForcedCategoryHours(draftToTask(suggestion), start, hoursSettings) && !overlapping(suggestion, stateRef.current.drafts);
+      return fits ? suggestion : { ...pinned, when: { date, hasTime: false, suggested: true } };
+    });
+    change((prev) => ({
+      ...prev,
+      drafts: [...prev.drafts, ...placed],
+      questions: [...prev.questions, ...questions],
+      questionTotal: prev.questionTotal + questions.length,
+      questionLead: prev.questions.length > 0 ? prev.questionLead : lead,
+    }));
+  }, [change, hoursSettings, overlapping]);
 
   /** Drafts that repeat an open task are dropped; the planner points to the existing task instead. */
   const withoutExisting = useCallback((drafts: PlannerDraft[]): PlannerDraft[] => {
@@ -690,40 +852,148 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     });
   }, [say]);
 
-  const finishProject = useCallback((draft: PlannerDraft) => {
-    setState((prev) => ({ ...prev, pending: null, drafts: [...prev.drafts, draft] }));
-    say(message('planner', PLANNER_UI_TEXT.replies.projectReady(draft.title, draft.subtasks?.length ?? 0)));
-  }, [say]);
+  const updateDraft = useCallback((id: string, patch: Partial<PlannerDraft>) => {
+    lastDraftIdRef.current = id;
+    change((prev) => ({ ...prev, drafts: prev.drafts.map((draft) => (draft.id === id ? patchDraft(draft, patch) : draft)) }));
+  }, [change]);
 
-  /** Apply the user's answer to the planner's last question. */
-  const answerPending = useCallback(async (pending: PlannerPending, text: string) => {
+  const tryAnotherDay = useCallback((id: string) => run(async () => {
+    const { drafts } = stateRef.current;
+    const draft = drafts.find((item) => item.id === id);
+    if (!draft) return;
+    const after = draft.slot ? new Date(draft.slot) : new Date();
+    const slot = (await findSlots([draft], drafts.filter((item) => item.id !== id), after)).get(id);
+    updateDraft(id, slot ? { slot: slot.toISOString(), slotPinned: false, slotMissing: false, noSlot: false } : { slot: undefined, slotPinned: false, slotMissing: true });
+  }), [findSlots, run, updateDraft]);
+
+  /** Change a draft that was named in the chat ("make the report urgent"). Returns false when it isn't about a draft. */
+  const runDraftCommand = useCallback((command: PlannerCommand): boolean => {
+    if (command.kind === 'createTags') return false;
+    const { drafts } = stateRef.current;
+    const lookup = findTaskByReference(drafts.map((draft) => draftToTask(draft)), command.ref, lastDraftIdRef.current);
     const { replies } = PLANNER_UI_TEXT;
-    const project = PLANNER_PROJECT_CONFIG;
-
-    if (pending.kind === 'projectDeadline') {
-      if (project.skipPattern.test(text)) return finishProject(pending.draft);
-      const when = parsePlannerWhen(text, new Date());
-      if (!when) return say(message('planner', replies.projectDeadlineAgain));
-      return finishProject({ ...pending.draft, when: { date: when.date.toISOString(), hasTime: false } });
-    }
-
-    const wantsSuggestion = project.suggestPattern.test(text);
-    const listed = wantsSuggestion
-      ? pending.suggested.length > 0 ? pending.suggested : [...project.generalSteps]
-      : splitList(text);
-    const steps = cleanSteps(listed, pending.draft.title);
-    if (steps.length === 0) return say(message('planner', replies.projectScopeAgain));
-    const draft: PlannerDraft = {
-      ...pending.draft,
-      subtasks: steps,
-      estimatedMinutes: estimateWithSubtasks(pending.draft.estimatedMinutes, steps.length, project.minutesPerStep),
+    if (lookup.kind !== 'found') return false;
+    const draft = drafts.find((item) => item.id === lookup.task.id) as PlannerDraft;
+    const apply = (patch: Partial<PlannerDraft>, text: string) => {
+      updateDraft(draft.id, patch);
+      say(message('planner', text));
+      return true;
     };
-    if (pending.askDeadline) {
-      setPending({ kind: 'projectDeadline', draft });
-      return say(message('planner', replies.projectDeadline(draft.title)));
+    switch (command.kind) {
+      case 'priority':
+        return apply({ priority: command.priority }, replies.draftPriority(draft.title, command.priority));
+      case 'rename':
+        return apply({ title: command.title }, replies.renamed(draft.title, command.title));
+      case 'duration':
+        return apply({ estimatedMinutes: command.minutes }, replies.draftDuration(draft.title, PLANNER_UI_TEXT.chat.estimate(command.minutes)));
+      case 'notes':
+        return apply({ notes: [draft.notes, command.text].filter(Boolean).join(' ') }, replies.notesAdded(draft.title));
+      case 'unschedule':
+        return apply({ slot: undefined, slotPinned: false, noSlot: true }, replies.draftInbox(draft.title));
+      case 'subtasks':
+      case 'breakDown': {
+        const added = command.kind === 'subtasks' ? command.items : breakDownSteps(draft.title, draft.notes);
+        const subtasks = cleanSteps([...(draft.subtasks ?? []), ...added], draft.title);
+        return apply(
+          { subtasks, stepsSuggested: false, estimatedMinutes: estimateWithSubtasks(draft.estimatedMinutes, subtasks.length) },
+          replies.draftSteps(draft.title, subtasks.length),
+        );
+      }
+      case 'move': {
+        const when = parsePlannerWhen(command.when, new Date());
+        if (!when) return false;
+        const date = when.date.toISOString();
+        return when.hasTime
+          ? apply({ slot: date, slotPinned: true, slotMissing: false, noSlot: false }, replies.draftTime(draft.title, formatPlannedWhen(when.date)))
+          : apply({ when: { date, hasTime: false }, slot: undefined, slotPinned: false, slotMissing: false, noSlot: false }, replies.draftDay(draft.title, dayLabel(when.date)));
+      }
+      default:
+        return false;
     }
-    return finishProject(draft);
-  }, [canEditTask, finishProject, say, setPending, updateTask]);
+  }, [say, updateDraft]);
+
+  /** With the enhanced planner on, let it rewrite a draft from the user's answer. Null means use the on-device rules. */
+  const refineDraft = useCallback(async (draft: PlannerDraft, asked: string, answer: string): Promise<PlannerDraft | null> => {
+    const now = new Date();
+    try {
+      const result = await requestEnhancedPlanner({
+        mode: 'chat',
+        text: PLANNER_ENHANCED_CONFIG.refineRequest(answer, draft.title, draft.subtasks ?? []),
+        now: now.toISOString(),
+        localNow: formatPlannedWhen(now),
+        categoryHours: describeCategoryHours(hoursSettings),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        history: [{ role: 'planner', text: asked }],
+        tasks: [],
+      });
+      return result.drafts.length === 1 ? toPlannerDraft(result.drafts[0]) : null;
+    } catch (error) {
+      logger.warn('Enhanced planner unavailable, using on-device planner', error);
+      return null;
+    }
+  }, [hoursSettings]);
+
+  /** Drop the current question, and close the round when it was the last one. */
+  const nextQuestion = useCallback((lead = '') => {
+    change((prev) => ({ ...prev, questions: prev.questions.slice(1), questionLead: lead }));
+    if (stateRef.current.questions.length === 0) say(message('planner', PLANNER_UI_TEXT.questions.done));
+  }, [change, say]);
+
+  const answerQuestion = useCallback((answer: string, label?: string) => run(async () => {
+    const question = stateRef.current.questions[0];
+    const draft = question && stateRef.current.drafts.find((item) => item.id === question.draftId);
+    if (!question || !draft || !answer.trim()) return;
+    const asked = questionText(question, draft);
+    lastDraftIdRef.current = draft.id;
+    say(message('planner', asked), message('user', label ?? answer.trim()));
+
+    const isTyped = label === undefined;
+    if (isTyped && question.kind !== 'deadline' && aiSettings.enhancedPlannerEnabled) {
+      const refined = await refineDraft(draft, asked, answer);
+      if (refined) {
+        const { id: _id, when, ...fields } = refined;
+        updateDraft(draft.id, {
+          ...fields,
+          subtasks: refined.subtasks,
+          notes: refined.notes ?? draft.notes,
+          question: undefined,
+          stepsSuggested: false,
+          ...(when && !when.hasTime ? { when } : {}),
+        });
+        const reply = PLANNER_UI_TEXT.questions.clarified(refined.title);
+        say(message('planner', reply));
+        nextQuestion(reply);
+        return;
+      }
+    }
+
+    const outcome = applyAnswer(question, draft, answer);
+    say(message('planner', outcome.reply));
+    if (outcome.kind === 'again') {
+      change((prev) => ({ ...prev, questionLead: outcome.reply }));
+      return;
+    }
+    if (outcome.kind === 'drop') {
+      // Removing the draft also removes its questions.
+      change((prev) => ({
+        ...prev,
+        questions: prev.questions.slice(1),
+        questionLead: outcome.reply,
+        drafts: prev.drafts.filter((item) => item.id !== draft.id),
+      }));
+      if (stateRef.current.questions.length === 0 && stateRef.current.drafts.length > 0) say(message('planner', PLANNER_UI_TEXT.questions.done));
+      return;
+    }
+    updateDraft(draft.id, outcome.patch);
+    nextQuestion(outcome.reply);
+  }), [aiSettings.enhancedPlannerEnabled, change, nextQuestion, refineDraft, run, say, updateDraft]);
+
+  const skipQuestion = useCallback(() => nextQuestion(), [nextQuestion]);
+
+  const skipAllQuestions = useCallback(() => {
+    change((prev) => ({ ...prev, questions: [] }));
+    say(message('planner', PLANNER_UI_TEXT.questions.stopped));
+  }, [change, say]);
 
   /**
    * Opt-in: let the server's AI read the message with the open tasks and recent chat for context.
@@ -771,7 +1041,10 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
         const command = task ? editToCommand(edit, task) : null;
         if (task && command) await runCommand(command, false, task);
       }
-      if (drafts.length > 0) setState((prev) => ({ ...prev, drafts: [...prev.drafts, ...drafts] }));
+      if (drafts.length > 0) {
+        // In chat the AI asks its own question, so the on-device ones would only pile on.
+        addDrafts(drafts, mode === 'chat' ? [] : questionsFor(drafts), result.reply);
+      }
       if (result.question) say(message('planner', result.question));
       return true;
     } catch (error) {
@@ -780,38 +1053,86 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     } finally {
       setBusy(false);
     }
-  }, [hoursSettings, runCommand, say, withoutExisting]);
+  }, [addDrafts, hoursSettings, runCommand, say, withoutExisting]);
+
+  /** Thoughts only ever become drafts; they never run commands or edit existing tasks. */
+  const sortThoughts = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const { brainDumpPreviewChars } = PLANNER_CHAT_CONFIG;
+    say(message('user', trimmed.length > brainDumpPreviewChars ? `${trimmed.slice(0, brainDumpPreviewChars).trimEnd()}…` : trimmed));
+
+    const sortOnDevice = () => {
+      const known = [...tasksRef.current.filter(isOpenTask), ...stateRef.current.drafts].map((item) => item.title);
+      const { drafts, setAside, skippedDuplicates } = parseBrainDump(trimmed, known);
+      const projects = drafts.filter((draft) => draft.subtasks?.length).length;
+      const summary = PLANNER_UI_TEXT.replies.thoughtsSorted({
+        tasks: drafts.length - projects,
+        projects,
+        setAside: setAside.length,
+        duplicates: skippedDuplicates,
+      });
+      say(message('planner', summary));
+      if (setAside.length > 0) {
+        change((prev) => ({
+          ...prev,
+          setAside: [...new Set([...prev.setAside, ...setAside])].slice(-PLANNER_THOUGHTS_CONFIG.maxSetAside),
+        }));
+      }
+      addDrafts(drafts, questionsFor(drafts), summary);
+    };
+
+    if (!aiSettings.enhancedPlannerEnabled) {
+      sortOnDevice();
+      return;
+    }
+    void runEnhanced('brainDump', trimmed).then((handled) => {
+      if (handled) return;
+      say(message('planner', PLANNER_UI_TEXT.replies.enhancedUnavailable));
+      sortOnDevice();
+    });
+  }, [addDrafts, aiSettings.enhancedPlannerEnabled, change, runEnhanced, say]);
 
   const send = useCallback(async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    say(message('user', trimmed));
     const { replies } = PLANNER_UI_TEXT;
+    const isAsking = stateRef.current.questions.length > 0;
 
-    const pending = stateRef.current.pending ?? null;
-    if (pending && PLANNER_PROJECT_CONFIG.cancelPattern.test(trimmed)) {
-      setPending(null);
-      say(message('planner', replies.projectCancelled));
+    if (!isAsking && looksLikeThoughtDump(trimmed)) {
+      sortThoughts(trimmed);
       return;
     }
-
-    if (canEditTask && PLANNER_CHAT_CONFIG.dayResetPattern.test(trimmed)) {
-      setPending(null);
-      say(message('planner', replies.dayReset));
-      window.dispatchEvent(new CustomEvent(DAY_RESET_OPEN_EVENT));
+    if (isAsking && PLANNER_PROJECT_CONFIG.cancelPattern.test(trimmed)) {
+      say(message('user', trimmed));
+      skipAllQuestions();
       return;
     }
 
     const request = stripAssistantRequest(trimmed);
     const intent = detectPlannerIntent(request);
     const command = intent.kind === 'scheduleInbox' ? null : parsePlannerCommand(request);
-    if (pending) {
-      if (!command && intent.kind === 'drafts') {
-        await run(() => answerPending(pending, trimmed));
+    const isDayReset = canEditTask && PLANNER_CHAT_CONFIG.dayResetPattern.test(trimmed);
+
+    if (isAsking && !isDayReset && intent.kind === 'drafts') {
+      // A command on a known task or draft still works mid-question; anything else is the answer.
+      const known = [...stateRef.current.drafts.map((draft) => draftToTask(draft)), ...tasksRef.current];
+      const isCommand = command && command.kind !== 'createTags' && findTaskByReference(known, command.ref, null).kind === 'found';
+      const asking = stateRef.current.questions[0];
+      const askedDraft = stateRef.current.drafts.find((draft) => draft.id === asking.draftId);
+      if (!isCommand && !(askedDraft && isSeparateThought(asking, askedDraft, trimmed))) {
+        await answerQuestion(trimmed);
         return;
       }
-      setPending(null);
     }
+
+    say(message('user', trimmed));
+    if (isDayReset) {
+      say(message('planner', replies.dayReset));
+      window.dispatchEvent(new CustomEvent(DAY_RESET_OPEN_EVENT));
+      return;
+    }
+    if (command && stateRef.current.drafts.length > 0 && runDraftCommand(command)) return;
 
     if (aiSettings.enhancedPlannerEnabled && intent.kind !== 'scheduleInbox' && intent.kind !== 'reschedule') {
       if (await runEnhanced('chat', trimmed)) return;
@@ -848,81 +1169,76 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
       ? { drafts: parsePlannerDrafts(command.ref), skipped: 0 }
       : parseChatDrafts(request);
     const parsedCount = parsed.drafts.length;
-    const drafts = withoutExisting(parsed.drafts);
-    if (drafts.length === 1 && isProjectDraft(request, drafts[0])) {
-      const [draft] = drafts;
-      const { subtasks, ...withoutSteps } = draft;
-      setPending({ kind: 'projectScope', draft: withoutSteps, suggested: subtasks ?? [], askDeadline: !draft.when });
-      say(message('planner', replies.projectScope(draft.title, projectKind(draft.title))));
-      return;
-    }
+    const drafts = withoutExisting(parsed.drafts).map((draft) =>
+      command?.kind === 'breakDown' && !draft.subtasks?.length
+        ? { ...draft, subtasks: breakDownSteps(draft.title), stepsSuggested: true }
+        : draft,
+    );
     if (drafts.length === 0) {
       if (parsedCount > 0) return;
       say(message('planner', parsed.skipped > 0 ? replies.contextOnly : replies.nothingFound));
       return;
     }
-    addDrafts(
-      command?.kind === 'breakDown'
-        ? drafts.map((draft) => (draft.subtasks?.length ? draft : { ...draft, subtasks: breakDownSteps(draft.title) }))
-        : drafts,
-    );
-    if (parsed.skipped > 0) say(message('planner', replies.skippedContext(parsed.skipped)));
-  }, [addDrafts, aiSettings.enhancedPlannerEnabled, answerPending, canEditTask, reschedule, run, runCommand, runEnhanced, say, scheduleInbox, setPending, withoutExisting]);
+    const summary = [
+      replies.drafted(drafts.length, drafts.filter((draft) => draft.subtasks?.length).length),
+      parsed.skipped > 0 ? replies.skippedContext(parsed.skipped) : '',
+    ].filter(Boolean).join(' ');
+    say(message('planner', summary));
+    addDrafts(drafts, questionsFor(drafts), summary);
+  }, [addDrafts, aiSettings.enhancedPlannerEnabled, answerQuestion, canEditTask, reschedule, run, runCommand, runDraftCommand, runEnhanced, say, scheduleInbox, skipAllQuestions, sortThoughts, withoutExisting]);
 
-  // Brain dumps only ever create drafts; they never run commands or edit existing tasks.
-  const analyzeContext = useCallback((text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    const { brainDumpPreviewChars } = PLANNER_CHAT_CONFIG;
-    say(message('user', trimmed.length > brainDumpPreviewChars ? `${trimmed.slice(0, brainDumpPreviewChars).trimEnd()}…` : trimmed));
+  const setThoughtText = useCallback((thoughtText: string) => change((prev) => ({ ...prev, thoughtText })), [change]);
 
-    const analyzeOnDevice = () => {
-      const openTitles = tasksRef.current.filter(isOpenTask).map((task) => task.title);
-      const { drafts, skippedNotes, skippedDuplicates, details } = parseBrainDump(trimmed, openTitles);
-      if (drafts.length > 0) setState((prev) => ({ ...prev, drafts: [...prev.drafts, ...drafts] }));
-      say(message('planner', PLANNER_UI_TEXT.replies.brainDump({
-        tasks: drafts.length,
-        withSteps: drafts.filter((draft) => draft.subtasks?.length).length,
-        notes: skippedNotes,
-        duplicates: skippedDuplicates,
-        details,
-      })));
-    };
+  const dismissThought = useCallback((thought: string) => {
+    change((prev) => ({ ...prev, setAside: prev.setAside.filter((item) => item !== thought) }));
+  }, [change]);
 
-    if (!aiSettings.enhancedPlannerEnabled) {
-      analyzeOnDevice();
-      return;
-    }
-    void runEnhanced('brainDump', trimmed).then((handled) => {
-      if (handled) return;
-      say(message('planner', PLANNER_UI_TEXT.replies.enhancedUnavailable));
-      analyzeOnDevice();
-    });
-  }, [aiSettings.enhancedPlannerEnabled, runEnhanced, say]);
+  const makeTaskFromThought = useCallback((thought: string) => {
+    dismissThought(thought);
+    const title = thought.replace(/[.!?]+$/, '');
+    const draft: PlannerDraft = { id: generateId(), title, priority: DEFAULT_TASK_PRIORITY, category: null, estimatedMinutes: 0 };
+    draft.estimatedMinutes = estimateDraftMinutes(draft);
+    addDrafts([draft], [{ draftId: draft.id, kind: 'topic' }]);
+  }, [addDrafts, dismissThought]);
 
   const acceptDraft = useCallback((id: string) => run(async () => {
-    const draft = state.drafts.find((item) => item.id === id);
+    const draft = stateRef.current.drafts.find((item) => item.id === id);
     if (draft) await commitDrafts([draft]);
-  }), [commitDrafts, run, state.drafts]);
+  }), [commitDrafts, run]);
 
-  const acceptAll = useCallback(() => run(() => commitDrafts(state.drafts)), [commitDrafts, run, state.drafts]);
+  const acceptAll = useCallback(() => run(() => commitDrafts(stateRef.current.drafts)), [commitDrafts, run]);
 
   const skipDraft = useCallback((id: string) => {
-    setState((prev) => ({ ...prev, drafts: prev.drafts.filter((draft) => draft.id !== id) }));
-  }, []);
+    change((prev) => ({ ...prev, drafts: prev.drafts.filter((draft) => draft.id !== id) }));
+  }, [change]);
 
   const skipAll = useCallback(() => {
-    setState((prev) => ({ ...prev, drafts: [] }));
-  }, []);
+    change((prev) => ({ ...prev, drafts: [] }));
+  }, [change]);
 
-  const clear = useCallback(() => setState({ messages: [], drafts: [], pending: null }), []);
+  const clear = useCallback(() => change((prev) => ({ ...EMPTY_CHAT, thoughtText: prev.thoughtText })), [change]);
 
   const value = useMemo<PlannerChatValue>(() => ({
     messages: state.messages,
     drafts: state.drafts,
     busy,
     send,
-    analyzeContext,
+    sortThoughts,
+    thoughtText: state.thoughtText,
+    setThoughtText,
+    setAside: state.setAside,
+    makeTaskFromThought,
+    dismissThought,
+    question: state.questions[0] ?? null,
+    questionIndex: state.questionTotal - state.questions.length + 1,
+    questionTotal: state.questionTotal,
+    questionLead: state.questionLead,
+    answerQuestion,
+    skipQuestion,
+    skipAllQuestions,
+    updateDraft,
+    tryAnotherDay,
+    suggestsTimes,
     acceptDraft,
     skipDraft,
     acceptAll,
@@ -933,7 +1249,7 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     applyDayReset,
     undoDayReset,
     clear,
-  }), [state, busy, send, analyzeContext, acceptDraft, skipDraft, acceptAll, skipAll, scheduleInbox, reschedule, planDayReset, applyDayReset, undoDayReset, clear]);
+  }), [state, busy, send, sortThoughts, setThoughtText, makeTaskFromThought, dismissThought, answerQuestion, skipQuestion, skipAllQuestions, updateDraft, tryAnotherDay, suggestsTimes, acceptDraft, skipDraft, acceptAll, skipAll, scheduleInbox, reschedule, planDayReset, applyDayReset, undoDayReset, clear]);
 
   return <PlannerChatContext.Provider value={value}>{children}</PlannerChatContext.Provider>;
 }

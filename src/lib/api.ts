@@ -1526,6 +1526,8 @@ export interface EnhancedPlannerDraft {
   estimatedMinutes: number | null;
   when: { date: string; hasTime: boolean } | null;
   subtasks: string[];
+  /** Something the AI needs to know to get this item right; missing from older servers. */
+  question?: string | null;
 }
 
 export interface EnhancedPlannerEdit {
@@ -1557,6 +1559,7 @@ export async function requestEnhancedPlanner(payload: EnhancedPlannerRequest): P
     question: typeof data.question === 'string' ? data.question : null,
     drafts: Array.isArray(data.drafts) ? data.drafts : [],
     edits: Array.isArray(data.edits) ? data.edits : [],
+    tasks: Array.isArray(data.tasks) ? data.tasks : [],
   };
 }
 

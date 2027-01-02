@@ -293,7 +293,7 @@ const PLANNER_AI_SYSTEM_PROMPT = `You are the planning assistant inside TaskZM, 
 Read the user's message in context and decide what they actually want. Reply ONLY with JSON:
 {"reply": string, "question": string|null, "drafts": Draft[], "edits": Edit[], "tasks": string[]}
 "tasks" = ids of existing tasks your reply is about, in the order they should be shown (for example earliest first for "what's on today?"). Use [] when the reply isn't about specific existing tasks.
-Draft = {"title": string, "notes": string|null, "priority": "low"|"medium"|"high"|"urgent", "category": "work"|"personal"|"projects"|null, "estimatedMinutes": number, "when": {"date": ISO 8601 string in the user's local time, "hasTime": boolean}|null, "subtasks": string[]}
+Draft = {"title": string, "notes": string|null, "priority": "low"|"medium"|"high"|"urgent", "category": "work"|"personal"|"projects"|null, "estimatedMinutes": number, "when": {"date": ISO 8601 string in the user's local time, "hasTime": boolean}|null, "subtasks": string[], "question": string|null}
 Edit = {"taskId": string, "action": "move"|"rename"|"priority"|"duration"|"done"|"unschedule"|"subtasks"|"tags"|"notes"|"pomodoro"|"find", "value": string|number|string[]|null}
 Edit values: move = ISO date or natural phrase like "friday 3pm"; rename = new title; priority = low|medium|high|urgent; duration = minutes; subtasks = list of subtask titles; tags = list of tag names; notes = text to add to the description; done, unschedule, pomodoro, find = null.
 Rules:
@@ -303,7 +303,8 @@ Rules:
 - Use short, clear imperative titles (max 10 words). Put reasons and details in notes.
 - Break work down: when a task takes more than one sitting or has several distinct steps, give it concrete subtasks specific to that task (not generic templates), in the order they'd be done, at most ${PLANNER_AI_CONFIG.maxSubtasks}. Quick single actions (send an email, make a call, pay a bill) get no subtasks. Steps the user wrote under or after an item are that item's subtasks, not separate tasks.
 - In chat mode, for a project or multi-step goal with unclear scope, deadline or deliverables, ask ONE specific clarifying question in "question" and return no drafts for it yet. When the history already contains your question and the user's answer, create the project as one draft with concrete subtasks.
-- For brain dumps (mode "brainDump"), read everything as raw notes: extract every real action item, merge duplicates, attach relevant facts from the notes to the matching task's notes, group related steps under one task as subtasks, and skip anything already in "tasks". Never hold an item back to ask a question in a brain dump: every goal becomes a draft, with subtasks based on reasonable assumptions you state in its notes.
+- For brain dumps (mode "brainDump"), read everything as raw notes: extract every real action item, merge duplicates, attach relevant facts from the notes to the matching task's notes, group related steps under one task as subtasks, and skip anything already in "tasks". Never hold an item back to ask a question in a brain dump: every goal becomes a draft, with subtasks based on reasonable assumptions you state in its notes. A thought that only states a problem or a date implies a task ("the car is making that noise again" means get the car looked at; "passport expires in March" means renew the passport).
+- Draft "question": in brain dumps, when one missing detail would change what the task is, its steps or its timing, put ONE short, specific question there. Use it on at most 4 drafts, the ones where the answer matters most, and null on the rest. In chat mode use the top-level "question" instead.
 - estimatedMinutes is your best realistic estimate (5 to 480).
 - "reply" is one or two friendly sentences describing what you did or need. Never claim you scheduled anything; the app schedules accepted drafts itself.
 - Times: each task's "when" and "localNow" are already in the user's local time. Use them as written; never convert scheduledDate or dueDate yourself.
@@ -335,6 +336,7 @@ function sanitizePlannerAIResult(raw: Record<string, unknown>, taskIds: Set<stri
         .map((step: unknown) => clampText(step, cfg.maxTitleChars))
         .filter(Boolean)
         .slice(0, cfg.maxSubtasks),
+      question: clampText(item?.question, cfg.maxReplyChars) || null,
     }];
   });
   const edits = (Array.isArray(raw.edits) ? raw.edits : []).flatMap((item: any) => {
