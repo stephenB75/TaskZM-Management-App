@@ -118,16 +118,6 @@ export const TODAY_AGENDA_PRIORITY_INDICATOR_BG: Record<PriorityKey, string> = {
   default: 'bg-gray-300',
 };
 
-/** Month calendar view: task card border + background per priority (adjusted for visibility) */
-export const MONTH_VIEW_TASK_PRIORITY_STYLES = {
-  urgent: 'border-l-red-500 bg-neutral-100 dark:bg-neutral-800',
-  high: 'border-l-orange-500 bg-neutral-100 dark:bg-neutral-800',
-  medium: 'border-l-blue-500 bg-neutral-100 dark:bg-neutral-800',
-  /** Low (and default): dark gray marker so it still differs from the gray card */
-  low: 'border-l-neutral-600 bg-neutral-100 dark:bg-neutral-800 dark:border-l-neutral-400',
-  default: 'border-l-neutral-600 bg-neutral-100 dark:bg-neutral-800 dark:border-l-neutral-400',
-} as const;
-
 /** Month view: text classes for low/default priority in dark mode (readable on dark card) */
 export const MONTH_VIEW_LOW_PRIORITY_DARK_TEXT = {
   title: 'text-gray-100',

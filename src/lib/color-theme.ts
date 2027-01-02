@@ -51,6 +51,9 @@ export const COLOR_PRIORITY_LOW = '#525252';
 /** Imported calendar events use one app color (defined per theme in globals.css), not each provider's color. */
 export const COLOR_CALENDAR_EVENT_ACCENT = 'var(--planner-event-bar)';
 export const COLOR_CALENDAR_EVENT_SURFACE = 'var(--planner-event-bg)';
+/** Text on solid calendar event blocks; the one with more contrast is used. */
+export const COLOR_CALENDAR_EVENT_INK_LIGHT = '#FFFFFF';
+export const COLOR_CALENDAR_EVENT_INK_DARK = '#171717';
 
 /** Lightness range (HSL %) for per-tag gray shades; dark mode mirrors it so dots stay visible. */
 export const TAG_SHADE_LIGHTNESS = { minPercent: 12, maxPercent: 68 } as const;
