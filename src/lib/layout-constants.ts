@@ -1774,9 +1774,21 @@ export const PLANNER_LAYOUT = {
   /** Title line height, and the height the time, tags and padding take, to work out how many title lines fit. */
   blockTitleLinePx: 16,
   blockTitleReservedPx: 46,
+  /** Task cards put the time above the title, so they need a little more height before they use two lines. */
+  taskCompactMaxPx: 50,
+  taskTitleReservedPx: 34,
+  taskTitleReservedWithDetailPx: 56,
   blockTitleMaxLines: 4,
   /** Blocks at least this tall also show the event's place or the task's priority on its own line. */
   blockDetailMinPx: 72,
+  taskDetailMinPx: 104,
+  /** Week blocks at least this tall have room for the large faint picture. */
+  taskArtMinPx: 84,
+  taskArtPx: 64,
+  taskFlagPx: 11,
+  /** Items a month cell lists before "+N more". */
+  monthVisibleItems: 4,
+  monthVisibleItemsMobile: 3,
   allDayRowMinPx: 28,
   /** Aligns the archive bulk-select box with the first text line of the row. */
   archiveSelectOffsetPx: 4,

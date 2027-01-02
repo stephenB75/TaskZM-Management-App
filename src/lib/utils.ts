@@ -1164,3 +1164,8 @@ export function prepareTaskForDialog(task: Task | null | undefined): Task | null
     return null;
   }
 }
+
+/** "9:00 AM" as "9a", to leave the title more room. 24-hour times stay as they are. */
+export function formatShortClockTime(date: Date): string {
+  return formatClockTime(date).replace(/(?::00)?\s*([AP])M$/i, (_, half: string) => half.toLowerCase());
+}

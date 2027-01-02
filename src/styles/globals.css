@@ -1849,20 +1849,30 @@ span.planner-still-open {
   gap: 8px;
   padding: 0 12px 16px;
 }
-/* Day agenda on phones: tasks are outlined cards to tick off, events are solid blocks in their calendar's color. */
+/* Day agenda on phones: tasks are soft cards to tick off, events are solid blocks in their calendar's color. */
 .planner-agenda-list .planner-tl-item {
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--planner-bar) 45%, var(--border));
+  overflow: hidden;
+  padding: 11px 13px;
   border-radius: 1rem;
-  background: color-mix(in srgb, var(--planner-bar) 5%, var(--card));
 }
-.dark .planner-agenda-list .planner-tl-item {
-  background: color-mix(in srgb, var(--planner-bar) 10%, var(--card));
+.planner-agenda-list .planner-tl-body small {
+  color: color-mix(in srgb, var(--task-ink) 78%, transparent);
+}
+.planner-agenda-list .planner-tl-tags {
+  color: color-mix(in srgb, var(--task-ink) 78%, transparent);
+}
+.planner-tl-item > .task-picture-art {
+  display: none;
+}
+.planner-agenda-list .planner-tl-item > .task-picture-art {
+  display: block;
+  right: -4px;
+  bottom: -14px;
 }
 .planner-agenda-list .planner-tl-item::before {
   display: none;
 }
-.planner-agenda-list .planner-check:not([data-done="true"])::before {
+.planner-tl-item .planner-check:not([data-done="true"])::before {
   border: 2px solid var(--planner-ring);
 }
 .planner-agenda-event {
@@ -2637,42 +2647,85 @@ span.planner-still-open {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Tick circle color; lifted in dark mode so the gray of low priority stays visible. */
+/* Tick circle color; lifted in dark mode so deep colors stay visible. */
 .planner-block,
-.planner-agenda-list .planner-tl-item,
+.planner-tl-item,
 .planner-task-chip {
-  --planner-ring: var(--planner-bar);
+  --planner-ring: var(--planner-bar, var(--muted-foreground));
 }
 .dark .planner-block,
-.dark .planner-agenda-list .planner-tl-item,
+.dark .planner-tl-item,
 .dark .planner-task-chip {
-  --planner-ring: color-mix(in srgb, var(--planner-bar) 72%, var(--foreground));
+  --planner-ring: color-mix(in srgb, var(--planner-bar, var(--muted-foreground)) 72%, var(--foreground));
 }
-/* Tasks: a light card with a tick circle, both in the priority color. */
+/* Tasks: a soft wash of the task's own color, with no outline, so they read as notes next to solid events. */
+.planner-block[data-kind="task"],
+.planner-task-chip,
+.planner-agenda-list .planner-tl-item {
+  --task-ink: color-mix(in srgb, var(--planner-bar) 34%, var(--foreground));
+  color: var(--task-ink);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--planner-bar) 15%, var(--card)), color-mix(in srgb, var(--planner-bar) 27%, var(--card)));
+}
+.dark .planner-block[data-kind="task"],
+.dark .planner-task-chip,
+.dark .planner-agenda-list .planner-tl-item {
+  --task-ink: color-mix(in srgb, var(--planner-bar) 16%, var(--foreground));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--planner-bar) 46%, var(--card)), color-mix(in srgb, var(--planner-bar) 30%, var(--card)));
+}
 .planner-block[data-kind="task"] {
-  border: 1px solid color-mix(in srgb, var(--planner-bar) 45%, var(--border));
-  color: var(--foreground);
-  background: color-mix(in srgb, var(--planner-bar) 5%, var(--card));
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  transition: box-shadow 140ms ease, border-color 140ms ease;
-}
-.dark .planner-block[data-kind="task"] {
-  background: color-mix(in srgb, var(--planner-bar) 10%, var(--card));
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--card);
+  transition: box-shadow 140ms ease;
 }
 .planner-block[data-kind="task"]:hover {
-  border-color: var(--planner-bar);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+  z-index: 3;
+  box-shadow: 0 0 0 1px var(--card), 0 6px 16px color-mix(in srgb, var(--planner-bar) 30%, transparent);
+}
+.planner-block[data-kind="task"] strong {
+  font-weight: 600;
 }
 .planner-block[data-kind="task"] small {
-  color: var(--muted-foreground);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--task-ink) 78%, transparent);
+}
+.task-picture {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  color: #FFFFFF;
+  background: var(--planner-bar);
+}
+.task-picture-art {
+  position: absolute;
+  right: -10px;
+  bottom: -12px;
+  color: var(--planner-bar);
+  opacity: 0.2;
+  transform: rotate(-10deg);
+  pointer-events: none;
+}
+.dark .task-picture-art {
+  color: var(--foreground);
+  opacity: 0.12;
+}
+.task-flag {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
 }
 .planner-block-open {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   width: 100%;
   height: 100%;
-  padding: 5px 6px 5px 27px;
+  padding: 6px 8px;
   border: 0;
   font: inherit;
   text-align: left;
@@ -2685,26 +2738,61 @@ span.planner-still-open {
   cursor: grabbing;
 }
 .planner-block-open:focus-visible,
-.planner-block-check:focus-visible {
+.planner-block-check:focus-visible,
+.planner-month-chip-open:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
   border-radius: 8px;
 }
-.planner-block-open .planner-priority {
+.planner-block-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  margin-bottom: 2px;
+  padding-right: 20px;
+}
+.planner-block-head small {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.planner-block-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: 5px;
+}
+.planner-block-foot .planner-priority {
   height: 15px;
-  margin-top: 4px;
   padding: 0 6px;
   font-size: 8px;
+}
+.planner-block-line {
+  display: flex;
+  flex: 1;
+  flex-flow: row wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: 6px;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
 }
 /* The tap area is wider than the circle it draws. */
 .planner-block-check {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 26px;
-  height: 26px;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
+  color: transparent;
   background: transparent;
   cursor: pointer;
 }
@@ -2716,16 +2804,24 @@ span.planner-still-open {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--planner-ring);
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--planner-ring);
   border-radius: 999px;
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 80%, transparent);
   transform: translate(-50%, -50%);
   transition: background-color 120ms ease;
 }
+.planner-block-check > * {
+  position: relative;
+}
+.planner-block-check:not(:disabled):hover,
+.planner-block-check[data-done="true"] {
+  color: #FFFFFF;
+}
 .planner-block-check:not(:disabled):hover::before,
 .planner-block-check[data-done="true"]::before {
+  border-color: var(--planner-bar);
   background: var(--planner-bar);
 }
 .planner-block[data-done="true"] {
@@ -2761,7 +2857,6 @@ span.planner-still-open {
   border-radius: 7px;
   font-size: 11px;
 }
-.planner-block[data-compact="true"] .planner-block-open,
 .planner-block[data-compact="true"] .planner-block-text {
   display: flex;
   flex-flow: row wrap;
@@ -2772,8 +2867,19 @@ span.planner-still-open {
   overflow: hidden;
 }
 .planner-block[data-compact="true"] .planner-block-open {
-  height: 100%;
-  padding-block: var(--planner-compact-pad) 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 0 26px 0 4px;
+}
+.planner-block[data-compact="true"] .task-picture {
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+}
+.planner-block[data-compact="true"] .task-picture svg {
+  width: 10px;
+  height: 10px;
 }
 .planner-block[data-compact="true"] strong {
   display: block;
@@ -2787,11 +2893,16 @@ span.planner-still-open {
   padding-block: calc(var(--planner-compact-pad) + 1px) 0;
 }
 .planner-block[data-compact="true"] .planner-block-check {
-  height: calc(16px + 2 * var(--planner-compact-pad));
+  top: 0;
+  right: 0;
+  height: 100%;
 }
 .planner-block[data-compact="true"] .planner-block-check::before {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
+}
+.planner-block[data-kind="task"][data-compact="true"] {
+  border-radius: 7px;
 }
 .planner-now-line {
   position: absolute;
@@ -2812,21 +2923,324 @@ span.planner-still-open {
   border-radius: 999px;
   background: #E11D48;
 }
-/* Month chips follow the same rule: solid for events, outlined card for tasks. */
-.planner-event-chip,
-.planner-task-chip {
-  border-radius: 7px;
-}
+/* Month: one-line chips, solid for events and a soft wash for tasks. */
 .planner-event-chip {
   color: var(--event-ink, var(--planner-event-ink));
   background: var(--event-color, var(--planner-event-bar));
 }
-.planner-task-chip {
-  border: 1px solid color-mix(in srgb, var(--planner-bar) 55%, var(--border));
-  background: color-mix(in srgb, var(--planner-bar) 5%, var(--card));
+.planner-month-chip {
+  position: relative;
+  flex: none;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 16px;
 }
-.dark .planner-task-chip {
-  background: color-mix(in srgb, var(--planner-bar) 10%, var(--card));
+.planner-month-chip-open {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+  padding: 0 6px 0 3px;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+}
+.planner-event-chip .planner-month-chip-open {
+  padding-left: 6px;
+}
+button.planner-month-chip-open {
+  cursor: pointer;
+}
+.planner-month-chip strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.planner-month-chip small {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.planner-month-chip .task-picture {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+}
+.planner-month-chip .task-picture svg {
+  width: 10px;
+  height: 10px;
+}
+/* The tick circle takes the time's place while the chip is pointed at or focused. */
+.planner-month-chip .planner-block-check {
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 22px;
+  opacity: 0;
+}
+.planner-month-chip .planner-block-check::before {
+  width: 14px;
+  height: 14px;
+}
+.planner-month-chip:hover .planner-block-check,
+.planner-month-chip:focus-within .planner-block-check,
+.planner-month-chip[data-done="true"] .planner-block-check {
+  opacity: 1;
+}
+.planner-task-chip:not([data-done="true"]):hover small,
+.planner-task-chip:focus-within small,
+.planner-task-chip[data-done="true"] small {
+  visibility: hidden;
+}
+.planner-task-chip[data-done="true"] strong {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.planner-task-chip[data-done="true"] .task-picture {
+  opacity: 0.5;
+}
+.planner-month-chip[data-dragging="true"] {
+  opacity: 0.4;
+}
+.planner-month-chip--lifted {
+  width: 160px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  transform: rotate(-2deg);
+  pointer-events: none;
+}
+/* Overrides the 44px minimum for buttons on small screens, which the chip would cut off; taller chips make up for it. */
+.planner-month-chip button.planner-month-chip-open {
+  min-height: 0;
+}
+@media (max-width: 1023px) {
+  .planner-month-chip {
+    height: 30px;
+  }
+}
+.planner-month-grid[data-roomy="true"] {
+  grid-auto-rows: minmax(136px, auto);
+  gap: 6px;
+}
+.planner-month-day {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.planner-month-day[data-today="true"] {
+  box-shadow: inset 0 0 0 2px var(--foreground);
+}
+.planner-month-day[data-outside="true"] {
+  background: transparent;
+}
+.planner-month-day[data-outside="true"] > * {
+  opacity: 0.5;
+}
+.planner-month-day[data-over="true"] {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--card));
+  box-shadow: inset 0 0 0 2px var(--pop-lime-strong);
+}
+.planner-month-day:hover .planner-month-day-head,
+.planner-month-day:focus-within .planner-month-day-head,
+.planner-month-day[data-today="true"] .planner-month-day-head {
+  padding-right: 24px;
+}
+.planner-month-day-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+}
+.planner-month-day-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.planner-month-day[data-today="true"] .planner-month-day-number {
+  color: var(--background);
+  background: var(--foreground);
+}
+.planner-month-day-head small {
+  min-width: 0;
+  overflow: hidden;
+  margin-left: auto;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.planner-month-add {
+  display: inline-grid;
+  flex: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+}
+.planner-month-day:hover .planner-month-add,
+.planner-month-day[data-today="true"] .planner-month-add,
+.planner-month-add:focus-visible {
+  opacity: 1;
+}
+.planner-month-add:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+/* How much of the day's task time is taken. Gray on purpose: a full day is a fact, not a warning. */
+.planner-month-load,
+.planner-tray-progress {
+  display: block;
+  flex: none;
+  height: 3px;
+  margin: 3px 2px 5px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.planner-month-load > i,
+.planner-tray-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--foreground) 32%, var(--card));
+}
+.planner-month-load[data-full="true"] > i {
+  background: var(--foreground);
+}
+.planner-month-items {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.planner-month-more {
+  flex: none;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--muted-foreground);
+  background: transparent;
+  cursor: pointer;
+}
+.planner-month-more:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+/* Month planning: the calendar with the tray of tasks that still need a day. */
+.planner-month-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 256px;
+  height: 100%;
+  min-height: 0;
+}
+@media (max-width: 1179px) {
+  .planner-month-plan {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planner-tray {
+    display: none;
+  }
+}
+.planner-tray {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 14px;
+  border-left: 1px solid var(--border);
+}
+.planner-tray section {
+  margin-top: 14px;
+}
+.planner-tray-summary strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 18px;
+}
+.planner-tray-summary small,
+.planner-tray-hint {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.planner-tray-progress {
+  height: 6px;
+  margin: 8px 0;
+  background: var(--muted);
+}
+.planner-tray-progress > i {
+  background: var(--foreground);
+}
+.planner-tray-hint {
+  margin-top: 16px;
+}
+.planner-tray-task {
+  --task-ink: color-mix(in srgb, var(--planner-bar) 34%, var(--foreground));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--task-ink);
+  background: color-mix(in srgb, var(--planner-bar) 17%, var(--card));
+  cursor: grab;
+  touch-action: none;
+}
+.dark .planner-tray-task {
+  --task-ink: color-mix(in srgb, var(--planner-bar) 16%, var(--foreground));
+  background: color-mix(in srgb, var(--planner-bar) 38%, var(--card));
+}
+.planner-tray-task:hover {
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--planner-bar) 26%, transparent);
+}
+.planner-tray-task[data-dragging="true"] {
+  opacity: 0.4;
+}
+.planner-tray-task strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.planner-tray-task small {
+  font-size: 10px;
+  opacity: 0.8;
 }
 
 /* Task option sheet: shaded layer over the dialog, two tab edges stacked behind it, white cards on top. */

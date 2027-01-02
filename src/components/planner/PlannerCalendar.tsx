@@ -3,6 +3,7 @@ import { calendarEventColorStyle } from '../../lib/calendar-event-color';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { Icon } from '../Icon';
 import { useTasks } from '../../contexts/TaskContext';
+import { useTaskColor } from '../../hooks/useTaskColor';
 import { useToggleTaskDone } from '../../hooks/useToggleTaskDone';
 import { useSheetItem } from '../../hooks/useSheetItem';
 import { useCalendarEvents, type CalendarEvent } from '../../hooks/useCalendarEvents';
@@ -19,7 +20,7 @@ import {
   PLANNER_GRID_MIN_BLOCK_MINUTES,
   PLANNER_GRID_START_HOUR,
 } from '../../lib/business-constants';
-import { formatHourLabel, formatTimeAMPM, getDateString, parseCalendarEventTime } from '../../lib/utils';
+import { formatHourLabel, formatShortClockTime, formatTimeAMPM, getDateString, parseCalendarEventTime } from '../../lib/utils';
 import { titleWithProject } from '../../lib/mini-project';
 import { startOfPlannerWeek } from '../../lib/planner-chat';
 import { revealTaskAboveDialog } from '../../lib/reveal-editing-task';
@@ -28,7 +29,8 @@ import { TaskDialog } from '../TaskDialog';
 import { MonthCalendarView } from '../MonthCalendarView';
 import { SwipeToComplete } from '../SwipeToComplete';
 import { PlannerTaskRow } from './PlannerTaskRow';
-import { PlannerPriorityPill, plannerPriorityColor } from './PlannerPriorityPill';
+import { TaskPictureArt, TaskPictureBadge, TaskPriorityFlag } from './TaskPicture';
+import { PlannerPriorityPill } from './PlannerPriorityPill';
 import type { Task } from '../../types';
 
 const TEXT = PLANNER_UI_TEXT.calendar;
@@ -257,16 +259,16 @@ function layoutBlocks(blocks: Omit<PositionedBlock, 'lane' | 'lanes'>[]): Positi
   return result;
 }
 
-function blockFrame(block: PositionedBlock): React.CSSProperties {
+function blockFrame(block: PositionedBlock, reservedPx: number = PLANNER_LAYOUT.blockTitleReservedPx): React.CSSProperties {
   const width = `calc((100% - ${PLANNER_LAYOUT.blockInsetPx * 2}px) / ${block.lanes})`;
-  const titleLines = Math.floor((block.height - PLANNER_LAYOUT.blockTitleReservedPx) / PLANNER_LAYOUT.blockTitleLinePx);
+  const titleLines = Math.floor((block.height - reservedPx) / PLANNER_LAYOUT.blockTitleLinePx);
   return {
     top: block.top,
     height: block.height,
     left: `calc(${PLANNER_LAYOUT.blockInsetPx}px + ${width} * ${block.lane})`,
     width,
     ['--planner-title-lines' as string]: Math.min(Math.max(titleLines, 1), PLANNER_LAYOUT.blockTitleMaxLines),
-    // Centers the single line of a short block; 2px covers the task card's border.
+    // Centers the single line of a short block.
     ['--planner-compact-pad' as string]: `${Math.max((block.height - 2 - PLANNER_LAYOUT.blockTitleLinePx) / 2, 0)}px`,
   };
 }
@@ -274,11 +276,16 @@ function blockFrame(block: PositionedBlock): React.CSSProperties {
 const isCompactBlock = (block: PositionedBlock) => block.height < PLANNER_LAYOUT.blockCompactMaxPx;
 const hasDetailLine = (block: PositionedBlock) => block.height >= PLANNER_LAYOUT.blockDetailMinPx;
 
-/** Light card with a tick circle in the priority color. */
+/** Soft card in the task's own color: a picture and the time on top, the title across the full width, a tick circle. */
 function WeekTaskBlock({ block, onOpen }: { block: PositionedBlock; onOpen: () => void }) {
   const task = block.task as Task;
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id });
   const { done, canToggle, toggle } = useToggleTaskDone(task);
+  const color = useTaskColor(task);
+  const compact = block.height < PLANNER_LAYOUT.taskCompactMaxPx;
+  const detailed = block.height >= PLANNER_LAYOUT.taskDetailMinPx;
+  const stepsDone = task.subtasks?.filter((subtask) => subtask.completed).length ?? 0;
+  const steps = task.subtasks?.length ?? 0;
   return (
     <div
       ref={setNodeRef}
@@ -287,18 +294,41 @@ function WeekTaskBlock({ block, onOpen }: { block: PositionedBlock; onOpen: () =
       data-task-id={task.id}
       data-done={done ? 'true' : undefined}
       data-dragging={isDragging ? 'true' : undefined}
-      data-compact={isCompactBlock(block) ? 'true' : undefined}
+      data-compact={compact ? 'true' : undefined}
       title={titleWithProject(task)}
       style={{
-        ...blockFrame(block),
+        ...blockFrame(block, detailed ? PLANNER_LAYOUT.taskTitleReservedWithDetailPx : PLANNER_LAYOUT.taskTitleReservedPx),
         transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
-        ['--planner-bar' as string]: plannerPriorityColor(task.priority),
+        ['--planner-bar' as string]: color,
       }}
     >
+      {block.height >= PLANNER_LAYOUT.taskArtMinPx ? <TaskPictureArt task={task} /> : null}
       <button type="button" className="planner-block-open" onClick={onOpen} {...listeners} {...attributes}>
-        <strong>{task.title}</strong>
-        <small>{taskMeta(task)}</small>
-        {hasDetailLine(block) ? <PlannerPriorityPill priority={task.priority} /> : null}
+        {compact ? (
+          <>
+            <TaskPictureBadge task={task} />
+            <span className="planner-block-line">
+              <strong>{task.title}</strong>
+              <small>{taskMeta(task)}</small>
+            </span>
+            <TaskPriorityFlag task={task} />
+          </>
+        ) : (
+          <>
+            <span className="planner-block-head">
+              <TaskPictureBadge task={task} />
+              <small>{block.lanes > 1 && task.scheduledDate ? formatShortClockTime(new Date(task.scheduledDate)) : taskMeta(task)}</small>
+              {detailed ? null : <TaskPriorityFlag task={task} />}
+            </span>
+            <strong>{task.title}</strong>
+            {detailed ? (
+              <span className="planner-block-foot">
+                <PlannerPriorityPill priority={task.priority} />
+                {steps > 0 ? <small>{PLANNER_UI_TEXT.calendar.steps(stepsDone, steps)}</small> : null}
+              </span>
+            ) : null}
+          </>
+        )}
       </button>
       <button
         type="button"
@@ -308,7 +338,9 @@ function WeekTaskBlock({ block, onOpen }: { block: PositionedBlock; onOpen: () =
         aria-pressed={done}
         disabled={!canToggle}
         onClick={toggle}
-      />
+      >
+        <Icon name="check-mark" size={PLANNER_LAYOUT.taskFlagPx} weight="bold" />
+      </button>
     </div>
   );
 }

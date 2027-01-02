@@ -54,6 +54,29 @@ export const COLOR_CALENDAR_EVENT_SURFACE = 'var(--planner-event-bg)';
 /** Text on solid calendar event blocks; the one with more contrast is used. */
 export const COLOR_CALENDAR_EVENT_INK_LIGHT = '#FFFFFF';
 export const COLOR_CALENDAR_EVENT_INK_DARK = '#171717';
+/** Roughly --planner-event-bar, for working out which task colors look different from it. */
+export const COLOR_CALENDAR_EVENT_DEFAULT_HEX = '#5672B3';
+
+/** Colors a task can have on the calendar. Each has at least 3:1 contrast on a white card. */
+export const TASK_COLORS = [
+  '#7C3AED', '#0D9488', '#DB2777', '#B45309', '#2563EB', '#4D7C0F', '#DC2626', '#0E7490',
+  '#C026D3', '#15803D', '#EA580C', '#4338CA', '#9F1239', '#8A7000', '#0284C7', '#7C2D12',
+  '#581C87', '#065F46', '#1E3A8A', '#9D5C8F', '#3F6212', '#A0522D', '#5B7083', '#857266',
+] as const;
+
+export const TASK_COLOR_CONFIG = {
+  storageKey: 'taskzm_task_colors',
+  /** OKLab distance below which a task color looks too much like a calendar event's. */
+  minEventDistance: 0.1,
+  lightnessWeight: 0.35,
+  /** Hues closer than this read as the same color whatever their lightness; near-grays have no hue to compare. */
+  minEventHueDegrees: 20,
+  minHueChroma: 0.05,
+  /** Tasks always have at least this many colors to choose from, even with many calendars. */
+  minChoices: 6,
+  maxEventColors: 24,
+  maxRemembered: 1000,
+} as const;
 
 /** Lightness range (HSL %) for per-tag gray shades; dark mode mirrors it so dots stay visible. */
 export const TAG_SHADE_LIGHTNESS = { minPercent: 12, maxPercent: 68 } as const;

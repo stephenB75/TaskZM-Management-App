@@ -29,7 +29,22 @@ import {
   AlertDialogTitle,
 } from '../components/ui/alert-dialog';
 import { buttonVariants } from '../components/ui/button';
+import { useTaskColor } from '../hooks/useTaskColor';
+import { TaskPictureBadge } from '../components/planner/TaskPicture';
 import type { Task } from '../types';
+
+/** The month chip, lifted under the pointer. */
+function MonthDragPreview({ task }: { task: Task }) {
+  const color = useTaskColor(task);
+  return (
+    <div className="planner-month-chip planner-task-chip planner-month-chip--lifted" style={{ '--planner-bar': color } as React.CSSProperties}>
+      <span className="planner-month-chip-open">
+        <TaskPictureBadge task={task} />
+        <strong>{task.title}</strong>
+      </span>
+    </div>
+  );
+}
 
 const CONFLICT_TEXT = TASK_DIALOG_UI_TEXT.conflictResolution;
 
@@ -1151,42 +1166,7 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
             
             // Use compact preview for month calendar, larger preview for kanban, full card for other views
             if (isFromMonthCalendar) {
-              const priorityColors = {
-                urgent: "border-l-red-400 bg-red-50 dark:bg-red-950/20",
-                high: "border-l-orange-400 bg-orange-50 dark:bg-orange-950/20",
-                medium: "border-l-blue-400 bg-blue-50 dark:bg-blue-950/20",
-                low: "border-l-gray-400 bg-gray-50 dark:bg-muted/20",
-              };
-              
-              return (
-                <div 
-                  className={cn(
-                    "opacity-90 pointer-events-none text-xs p-1 rounded border-l-2",
-                    priorityColors[activeTask.priority],
-                    activeTask.status === "done" && "opacity-60",
-                  )}
-                  style={{
-                    maxWidth: '120px',
-                    width: '120px',
-                    transform: 'rotate(2deg) scale(0.9)',
-                    transition: 'transform 0.2s cubic-bezier(0.25, 0.8, 0.25, 1)',
-                    fontSize: '11px',
-                  }}
-                >
-                  <div className="flex items-start gap-1">
-                    <div className="flex items-start gap-0.5 flex-1 min-w-0">
-                      <p className={cn(
-                        "truncate font-medium leading-tight text-[11px]",
-                        activeTask.status === "done"
-                          ? "line-through text-muted-foreground"
-                          : "text-foreground/90",
-                      )}>
-                        {activeTask.title}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              );
+              return <MonthDragPreview task={activeTask} />;
             }
             
             // Compact preview for kanban view (week view) - positioned at cursor

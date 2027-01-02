@@ -118,13 +118,6 @@ export const TODAY_AGENDA_PRIORITY_INDICATOR_BG: Record<PriorityKey, string> = {
   default: 'bg-gray-300',
 };
 
-/** Month view: text classes for low/default priority in dark mode (readable on dark card) */
-export const MONTH_VIEW_LOW_PRIORITY_DARK_TEXT = {
-  title: 'text-gray-100',
-  titleDone: 'text-gray-300',
-  time: 'text-gray-300',
-} as const;
-
 // Tag Colors
 export const TASK_CARD_TAG_COLORS = {
   background: {
