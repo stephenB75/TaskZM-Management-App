@@ -1771,6 +1771,12 @@ export const PLANNER_LAYOUT = {
   blockInsetPx: 3,
   /** Week-grid blocks shorter than this can't fit title + meta on two lines, so they render on one. */
   blockCompactMaxPx: 40,
+  /** Title line height, and the height the time, tags and padding take, to work out how many title lines fit. */
+  blockTitleLinePx: 16,
+  blockTitleReservedPx: 46,
+  blockTitleMaxLines: 4,
+  /** Blocks at least this tall also show the event's place or the task's priority on its own line. */
+  blockDetailMinPx: 72,
   allDayRowMinPx: 28,
   /** Aligns the archive bulk-select box with the first text line of the row. */
   archiveSelectOffsetPx: 4,

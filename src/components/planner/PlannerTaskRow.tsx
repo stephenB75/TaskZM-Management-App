@@ -1,16 +1,15 @@
 import React from 'react';
 import { Icon } from '../Icon';
-import { useTasks } from '../../contexts/TaskContext';
 import { usePomodoro } from '../../contexts/PomodoroContext';
 import { TaskCardInlinePomodoro } from '../TaskCardInlinePomodoro';
-import { usePermissions } from '../../hooks/usePermissions';
+import { useToggleTaskDone } from '../../hooks/useToggleTaskDone';
 import { getCategoryFromTags } from '../../lib/ai-config';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
 import { PLANNER_UI_TEXT } from '../../lib/navigation-constants';
 import { miniProjectLabel } from '../../lib/mini-project';
 import { plannerCategoryColor } from '../../lib/planner-chat';
-import { PlannerPriorityPill } from './PlannerPriorityPill';
-import { triggerSelectionHaptic, triggerSuccessHaptic } from '../../lib/native-haptics';
+import { PlannerPriorityPill, plannerPriorityColor } from './PlannerPriorityPill';
+import { triggerSelectionHaptic } from '../../lib/native-haptics';
 import type { Task } from '../../types';
 
 interface PlannerTaskRowProps {
@@ -21,11 +20,9 @@ interface PlannerTaskRowProps {
 
 /** Timeline-style task row: completion check, when, title, then priority tag and category · duration. */
 export function PlannerTaskRow({ task, meta, onOpen }: PlannerTaskRowProps) {
-  const { updateTask } = useTasks();
-  const { canEditTask } = usePermissions();
+  const { done, canToggle, toggle } = useToggleTaskDone(task);
   const { getTimerState } = usePomodoro();
   const timer = getTimerState(task.id);
-  const done = task.status === 'done';
   const focusActive = !done && (timer.isRunning || timer.isPaused);
   const category = getCategoryFromTags(task.tags);
   const details = [
@@ -33,26 +30,19 @@ export function PlannerTaskRow({ task, meta, onOpen }: PlannerTaskRowProps) {
     task.estimatedTime ? PLANNER_UI_TEXT.chat.estimate(task.estimatedTime) : '',
   ].filter(Boolean);
 
-  const toggle = () => {
-    if (!canEditTask) return;
-    if (done) {
-      void triggerSelectionHaptic();
-      void updateTask(task.id, { status: 'todo', completedAt: null });
-      return;
-    }
-    void triggerSuccessHaptic();
-    void updateTask(task.id, { status: 'done', completedAt: new Date().toISOString() });
-  };
-
   return (
-    <div className="planner-tl-item" data-done={done ? 'true' : undefined}>
+    <div
+      className="planner-tl-item"
+      data-done={done ? 'true' : undefined}
+      style={{ '--planner-bar': plannerPriorityColor(task.priority) } as React.CSSProperties}
+    >
       <button
         type="button"
         className="planner-check"
         data-done={done ? 'true' : undefined}
         aria-label={done ? PLANNER_UI_TEXT.timeline.markOpen(task.title) : PLANNER_UI_TEXT.timeline.markDone(task.title)}
         aria-pressed={done}
-        disabled={!canEditTask}
+        disabled={!canToggle}
         onClick={toggle}
       >
         <Icon name="check" size={PLANNER_LAYOUT.iconXsPx} weight="bold" />

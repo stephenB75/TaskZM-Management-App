@@ -33,7 +33,8 @@ import { TaskDialog } from "./TaskDialog";
 import { toast } from '../lib/toast-wrapper';
 import { DAYS_IN_WEEK, MINUTES_PER_HOUR, RECURRENCE_OCCURRENCE_ID_SUFFIX_COMPLETED, RECURRENCE_OCCURRENCE_ID_SUFFIX_SUBTASKS, RECURRENCE_SERIES_OCCURRENCE_SEPARATOR } from "../lib/business-constants";
 import { getCheckboxSizePxForWidth, getCheckboxVisualSizePxForWidth, NAV_BAR_BOTTOM_PADDING_MOBILE, MOBILE_PADDING_BOTTOM, PANEL_PADDING_BOTTOM, ICON_SIZE_LG, ICON_SIZE_XS, ICON_SIZE_SM, MAIN_BG_GRADIENT_CLASS, VIEWPORT_BREAKPOINTS } from "../lib/layout-constants";
-import { TASK_CARD_ICON_COLORS, MONTH_VIEW_TASK_PRIORITY_STYLES, MONTH_VIEW_LOW_PRIORITY_DARK_TEXT } from "../lib/task-card-constants";
+import { TASK_CARD_ICON_COLORS, MONTH_VIEW_LOW_PRIORITY_DARK_TEXT } from "../lib/task-card-constants";
+import { plannerPriorityColor } from "./planner/PlannerPriorityPill";
 import { useTheme } from "../contexts/ThemeContext";
 import type { Task } from "../types";
 
@@ -98,6 +99,7 @@ function DraggableMonthTask({
       "transform 250ms cubic-bezier(0.25, 0.8, 0.25, 1)",
     opacity: isDragging ? 0.7 : 1,
     touchAction: isMobile ? "auto" : "none", // Allow normal touch on mobile
+    ["--planner-bar" as string]: plannerPriorityColor(task.priority),
   };
 
   const handleToggleComplete = (e: React.MouseEvent) => {
@@ -115,9 +117,8 @@ function DraggableMonthTask({
       {...(mobileMode ? { role: "button", tabIndex: 0 } : attributes)}
       {...(isMobile ? {} : listeners)} // Only apply drag listeners on desktop
       className={cn(
-        "text-xs p-1 rounded-r rounded-l-none border-l-[3px] transition-all relative select-none smooth-drag-transform",
+        "planner-task-chip text-xs p-1 transition-all relative select-none smooth-drag-transform",
         !isMobile && "cursor-grab hover:shadow-sm active:cursor-grabbing", // Only show drag cursor on desktop
-        MONTH_VIEW_TASK_PRIORITY_STYLES[task.priority as keyof typeof MONTH_VIEW_TASK_PRIORITY_STYLES] ?? MONTH_VIEW_TASK_PRIORITY_STYLES.default,
         task.status === "done" && "opacity-60",
       )}
       data-dnd-kit-dragging={isDragging}
@@ -143,12 +144,14 @@ function DraggableMonthTask({
               "transition-colors",
               task.status === "done"
                 ? isDark ? `${TASK_CARD_ICON_COLORS.tab.dark} ${TASK_CARD_ICON_COLORS.tabCheckboxFill.dark}` : `${TASK_CARD_ICON_COLORS.tab.light} ${TASK_CARD_ICON_COLORS.tabCheckboxFill.light}`
-                : "text-gray-300 hover:text-gray-400",
+                : "hover:opacity-70",
             )}
+            style={task.status === "done" ? undefined : { color: "var(--planner-ring)" }}
+            weight={task.status === "done" ? undefined : "bold"}
           />
         </button>}
         <div className="flex items-start gap-0.5 flex-1 min-w-0">
-          {task.priority === "urgent" && (
+          {!mobileMode && task.priority === "urgent" && (
             <Icon name="alert-circle" size={ICON_SIZE_XS} className="text-red-600 flex-shrink-0 mt-0.5" />
           )}
           <div className="flex-1 min-w-0">
@@ -166,8 +169,8 @@ function DraggableMonthTask({
                 "flex items-center gap-0.5 mt-0.5",
                 (task.priority === "low" || !task.priority) && isDark ? MONTH_VIEW_LOW_PRIORITY_DARK_TEXT.time : "text-muted-foreground",
               )}>
-                <Icon name="clock" size={8} className="flex-shrink-0" />
-                <span className="text-[9px] leading-none">
+                {!mobileMode && <Icon name="clock" size={8} className="flex-shrink-0" />}
+                <span className="text-[9px] leading-none whitespace-nowrap">
                   {formatClockTime(new Date(task.scheduledDate))}
                 </span>
               </div>
@@ -195,24 +198,25 @@ interface CalendarEventData {
   isRecurring?: boolean; // Flag indicating if this is a recurring event
 }
 
-function MonthCalendarEvent({ event }: { event: CalendarEventData }) {
+function MonthCalendarEvent({ event, mobileMode = false }: { event: CalendarEventData; mobileMode?: boolean }) {
   const startTime = formatClockTime(parseCalendarEventTime(event.start));
 
   return (
     <div
-      className="planner-event-chip text-xs p-1 rounded-r rounded-l-none border-l-[3px] transition-all relative select-none"
+      className="planner-event-chip text-xs p-1 transition-all relative select-none"
       style={calendarEventColorStyle(event.calendarColor)}
       title={`${event.title}${event.location ? ` - ${event.location}` : ''}`}
     >
       <div className="flex items-start gap-1">
-        <Icon name="calendar" size={ICON_SIZE_XS} weight="duotone" className="flex-shrink-0 mt-0.5 text-neutral-500 dark:text-neutral-400" />
+        {/* Phone cells are too narrow for the icon and a readable title; the solid fill already marks the event. */}
+        {!mobileMode && <Icon name="calendar" size={ICON_SIZE_XS} weight="fill" className="flex-shrink-0 mt-0.5" />}
         <div className="flex-1 min-w-0">
-          <p className="truncate font-medium leading-tight text-[11px] text-neutral-900 dark:text-neutral-100">
+          <p className="truncate font-medium leading-tight text-[11px]">
             {event.title}
           </p>
           <div className="flex items-center gap-0.5 mt-0.5">
-            <Icon name="clock" size={8} className="flex-shrink-0 text-neutral-500 dark:text-neutral-400" />
-            <span className="text-[9px] leading-none text-neutral-600 dark:text-neutral-300">
+            {!mobileMode && <Icon name="clock" size={8} className="flex-shrink-0" />}
+            <span className="text-[9px] leading-none whitespace-nowrap">
               {startTime}
             </span>
           </div>
@@ -300,7 +304,7 @@ function DroppableDay({
             className={cn(
               "text-[10px] md:text-xs font-medium text-foreground dark:text-gray-100",
               dayData.isToday &&
-                "bg-primary text-primary-foreground rounded-full h-5 w-5 md:h-6 md:w-6 flex items-center justify-center shadow-md font-bold text-[10px] md:text-xs",
+                "bg-primary text-primary-foreground dark:text-primary-foreground rounded-full h-5 w-5 md:h-6 md:w-6 flex items-center justify-center shadow-md font-bold text-[10px] md:text-xs",
             )}
           >
             {dayData.date.getDate()}
@@ -310,7 +314,7 @@ function DroppableDay({
               {taskList.length > 0 && (
                 <Badge
                   variant="secondary"
-                  className="h-3.5 md:h-4 text-[9px] md:text-[10px] px-0.5 md:px-1 bg-primary/10 text-primary dark:bg-primary/50 dark:text-primary-foreground flex-shrink-0"
+                  className="h-3.5 md:h-4 text-[9px] md:text-[10px] px-0.5 md:px-1 bg-primary/10 text-primary flex-shrink-0"
                 >
                   {taskList.length}
                 </Badge>
@@ -338,7 +342,8 @@ function DroppableDay({
                 return (
                   <MonthCalendarEvent 
                     key={`event-${item.data.id}`} 
-                    event={item.data} 
+                    event={item.data}
+                    mobileMode={mobileMode}
                   />
                 );
               } else {
@@ -361,7 +366,7 @@ function DroppableDay({
                   onExpandToggle();
                 }}
                 className={cn(
-                  "text-center text-primary hover:text-primary/80 hover:underline dark:text-primary-foreground dark:hover:text-primary-foreground/90 flex-shrink-0 w-full transition-colors cursor-pointer",
+                  "text-center text-primary hover:text-primary/80 hover:underline flex-shrink-0 w-full transition-colors cursor-pointer",
                   mobileMode ? "text-[11px] font-semibold py-2" : "text-[9px] py-0.5",
                 )}
               >

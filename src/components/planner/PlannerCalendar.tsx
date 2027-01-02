@@ -3,6 +3,7 @@ import { calendarEventColorStyle } from '../../lib/calendar-event-color';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { Icon } from '../Icon';
 import { useTasks } from '../../contexts/TaskContext';
+import { useToggleTaskDone } from '../../hooks/useToggleTaskDone';
 import { useSheetItem } from '../../hooks/useSheetItem';
 import { useCalendarEvents, type CalendarEvent } from '../../hooks/useCalendarEvents';
 import { useUpNext } from '../../hooks/useUpNext';
@@ -63,6 +64,13 @@ function eventTimeLabel(event: CalendarEvent): string {
   return formatTimeAMPM(parseCalendarEventTime(event.start).toISOString()) ?? '';
 }
 
+function eventTimeRange(event: CalendarEvent): string {
+  const start = eventTimeLabel(event);
+  if (isAllDayCalendarEvent(event) || !event.end) return start;
+  const end = formatTimeAMPM(parseCalendarEventTime(event.end).toISOString()) ?? '';
+  return end && end !== start ? `${start} – ${end}` : start;
+}
+
 function CalendarHeader({
   mode,
   anchor,
@@ -95,17 +103,28 @@ function CalendarHeader({
   );
 }
 
+function EventMark({ size }: { size: number }) {
+  return (
+    <span className="planner-event-mark" role="img" aria-label={MOBILE_HOME_UI_TEXT.calendarTag}>
+      <Icon name="calendar" size={size} weight="fill" />
+    </span>
+  );
+}
+
+/** Solid block in the calendar's own color: events are fixed, while tasks are light cards you can tick off. */
 function AgendaEventRow({ event }: { event: CalendarEvent }) {
   return (
-    <div className="planner-tl-item">
-      <span className="planner-dot planner-event-dot" style={calendarEventColorStyle(event.calendarColor)} aria-hidden />
-      <div className="planner-tl-body" style={{ cursor: 'default' }}>
-        <small>{eventTimeLabel(event)}</small>
+    <div className="planner-agenda-event" style={calendarEventColorStyle(event.calendarColor)}>
+      <EventMark size={PLANNER_LAYOUT.iconPx} />
+      <div className="min-w-0">
+        <small>{eventTimeRange(event)}</small>
         <strong>{event.title}</strong>
-        <span className="planner-tl-tags">
-          <Icon name="calendar" size={PLANNER_LAYOUT.iconXsPx} />
-          {[MOBILE_HOME_UI_TEXT.calendarTag, event.location].filter(Boolean).join(' · ')}
-        </span>
+        {event.location ? (
+          <span className="planner-agenda-event-place">
+            <Icon name="map-pin" size={PLANNER_LAYOUT.iconXsPx} weight="fill" />
+            {event.location}
+          </span>
+        ) : null}
       </div>
     </div>
   );
@@ -238,38 +257,80 @@ function layoutBlocks(blocks: Omit<PositionedBlock, 'lane' | 'lanes'>[]): Positi
   return result;
 }
 
+function blockFrame(block: PositionedBlock): React.CSSProperties {
+  const width = `calc((100% - ${PLANNER_LAYOUT.blockInsetPx * 2}px) / ${block.lanes})`;
+  const titleLines = Math.floor((block.height - PLANNER_LAYOUT.blockTitleReservedPx) / PLANNER_LAYOUT.blockTitleLinePx);
+  return {
+    top: block.top,
+    height: block.height,
+    left: `calc(${PLANNER_LAYOUT.blockInsetPx}px + ${width} * ${block.lane})`,
+    width,
+    ['--planner-title-lines' as string]: Math.min(Math.max(titleLines, 1), PLANNER_LAYOUT.blockTitleMaxLines),
+    // Centers the single line of a short block; 2px covers the task card's border.
+    ['--planner-compact-pad' as string]: `${Math.max((block.height - 2 - PLANNER_LAYOUT.blockTitleLinePx) / 2, 0)}px`,
+  };
+}
+
+const isCompactBlock = (block: PositionedBlock) => block.height < PLANNER_LAYOUT.blockCompactMaxPx;
+const hasDetailLine = (block: PositionedBlock) => block.height >= PLANNER_LAYOUT.blockDetailMinPx;
+
+/** Light card with a tick circle in the priority color. */
 function WeekTaskBlock({ block, onOpen }: { block: PositionedBlock; onOpen: () => void }) {
   const task = block.task as Task;
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id });
-  const width = `calc((100% - ${PLANNER_LAYOUT.blockInsetPx * 2}px) / ${block.lanes})`;
+  const { done, canToggle, toggle } = useToggleTaskDone(task);
   return (
-    <button
+    <div
       ref={setNodeRef}
-      type="button"
       className="planner-block"
+      data-kind="task"
       data-task-id={task.id}
-      data-done={task.status === 'done' ? 'true' : undefined}
+      data-done={done ? 'true' : undefined}
       data-dragging={isDragging ? 'true' : undefined}
-      data-compact={block.height < PLANNER_LAYOUT.blockCompactMaxPx ? 'true' : undefined}
+      data-compact={isCompactBlock(block) ? 'true' : undefined}
       title={titleWithProject(task)}
-      onClick={onOpen}
-      {...listeners}
-      {...attributes}
       style={{
-        top: block.top,
-        height: block.height,
-        left: `calc(${PLANNER_LAYOUT.blockInsetPx}px + ${width} * ${block.lane})`,
-        width,
+        ...blockFrame(block),
         transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
         ['--planner-bar' as string]: plannerPriorityColor(task.priority),
       }}
     >
-      <strong>{task.title}</strong>
-      <small>
-        {taskMeta(task)}
-        <PlannerPriorityPill priority={task.priority} />
-      </small>
-    </button>
+      <button type="button" className="planner-block-open" onClick={onOpen} {...listeners} {...attributes}>
+        <strong>{task.title}</strong>
+        <small>{taskMeta(task)}</small>
+        {hasDetailLine(block) ? <PlannerPriorityPill priority={task.priority} /> : null}
+      </button>
+      <button
+        type="button"
+        className="planner-block-check"
+        data-done={done ? 'true' : undefined}
+        aria-label={done ? PLANNER_UI_TEXT.timeline.markOpen(task.title) : PLANNER_UI_TEXT.timeline.markDone(task.title)}
+        aria-pressed={done}
+        disabled={!canToggle}
+        onClick={toggle}
+      />
+    </div>
+  );
+}
+
+/** Solid block in the calendar's own color. Read-only, so it has no tick circle. */
+function WeekEventBlock({ block }: { block: PositionedBlock }) {
+  const event = block.event as CalendarEvent;
+  return (
+    <div
+      className="planner-block"
+      data-kind="event"
+      data-compact={isCompactBlock(block) ? 'true' : undefined}
+      title={[event.title, eventTimeRange(event), event.location].filter(Boolean).join(' · ')}
+      style={{ ...calendarEventColorStyle(event.calendarColor), ...blockFrame(block) }}
+    >
+      <EventMark size={PLANNER_LAYOUT.iconSmPx} />
+      <div className="planner-block-text">
+        <strong>{event.title}</strong>
+        <small>{isCompactBlock(block) ? eventTimeLabel(event) : eventTimeRange(event)}</small>
+        {event.location && hasDetailLine(block) ? <small>{event.location}</small> : null}
+      </div>
+    </div>
   );
 }
 
@@ -304,23 +365,7 @@ function WeekDayColumn({
         block.task ? (
           <WeekTaskBlock key={block.key} block={block} onOpen={() => onOpenTask(block.task as Task)} />
         ) : (
-          <div
-            key={block.key}
-            className="planner-block"
-            data-event="true"
-            data-compact={block.height < PLANNER_LAYOUT.blockCompactMaxPx ? 'true' : undefined}
-            title={block.event ? `${block.event.title} · ${eventTimeLabel(block.event)}` : undefined}
-            style={{
-              ...calendarEventColorStyle(block.event?.calendarColor),
-              top: block.top,
-              height: block.height,
-              left: `calc(${PLANNER_LAYOUT.blockInsetPx}px + (100% - ${PLANNER_LAYOUT.blockInsetPx * 2}px) / ${block.lanes} * ${block.lane})`,
-              width: `calc((100% - ${PLANNER_LAYOUT.blockInsetPx * 2}px) / ${block.lanes})`,
-            }}
-          >
-            <strong>{block.event?.title}</strong>
-            <small>{block.event ? eventTimeLabel(block.event) : ''}</small>
-          </div>
+          <WeekEventBlock key={block.key} block={block} />
         ),
       )}
       {isToday && nowTop >= 0 && nowTop <= hours * PLANNER_LAYOUT.hourHeightPx ? (
