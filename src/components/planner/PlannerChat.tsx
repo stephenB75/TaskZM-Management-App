@@ -21,67 +21,17 @@ import {
   type PlannerRescheduleRange,
 } from '../../lib/navigation-constants';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
-import { formatDraftWhen, formatTaskWhen, plannerCategoryColor } from '../../lib/planner-chat';
+import { formatTaskWhen } from '../../lib/planner-chat';
 import { triggerSelectionHaptic } from '../../lib/native-haptics';
+import { PlannerDraftCard, draftCardId } from './PlannerDraftCard';
 import { PlannerPriorityPill } from './PlannerPriorityPill';
+import { PlannerQuestionCard } from './PlannerQuestionCard';
+import { ThoughtDump } from './ThoughtDump';
+import { useDictation } from './useDictation';
 
 const TEXT = PLANNER_UI_TEXT.chat;
+const THOUGHTS = PLANNER_UI_TEXT.thoughts;
 const RANGES: PlannerRescheduleRange[] = ['day', 'week', 'month'];
-
-type SpeechRecognitionLike = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  start: () => void;
-  stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-};
-
-function getSpeechRecognition(): (new () => SpeechRecognitionLike) | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionLike;
-    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-function useDictation(onText: (text: string) => void) {
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const [listening, setListening] = useState(false);
-  const Recognition = getSpeechRecognition();
-
-  const stop = useCallback(() => {
-    recognitionRef.current?.stop();
-    setListening(false);
-  }, []);
-
-  const start = useCallback(() => {
-    if (!Recognition) return;
-    const recognition = new Recognition();
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.lang = navigator.language;
-    recognition.onresult = (event) => {
-      const transcript = Array.from(event.results)
-        .map((result) => result[0]?.transcript ?? '')
-        .join(' ')
-        .trim();
-      if (transcript) onText(transcript);
-    };
-    recognition.onend = () => setListening(false);
-    recognition.onerror = () => setListening(false);
-    recognitionRef.current = recognition;
-    recognition.start();
-    setListening(true);
-  }, [Recognition, onText]);
-
-  useEffect(() => () => recognitionRef.current?.stop(), []);
-
-  return { supported: Recognition !== null, listening, start, stop };
-}
 
 function PlannerReplyTasks({ taskIds, tasks, onOpen }: { taskIds: string[]; tasks: Task[]; onOpen: (task: Task) => void }) {
   const now = new Date();
@@ -119,9 +69,11 @@ export function PlannerChat({ className }: { className?: string }) {
     drafts,
     busy,
     send,
-    analyzeContext,
-    acceptDraft,
-    skipDraft,
+    setAside,
+    makeTaskFromThought,
+    dismissThought,
+    question,
+    thoughtText,
     acceptAll,
     skipAll,
     reschedule,
@@ -131,10 +83,10 @@ export function PlannerChat({ className }: { className?: string }) {
   const { settings: aiSettings } = useAI();
   const editor = useSheetItem<Task>();
   const [input, setInput] = useState('');
-  const [context, setContext] = useState('');
+  const [dumpOpen, setDumpOpen] = useState(() => thoughtText.trim().length > 0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const contextRef = useRef<HTMLDetailsElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const latestReplyRef = useRef<HTMLDivElement>(null);
 
   const appendDictation = useCallback((text: string) => {
     setInput((prev) => (prev ? `${prev}\n${text}` : text));
@@ -144,9 +96,20 @@ export function PlannerChat({ className }: { className?: string }) {
   const isMobileLayout = useMobileLayout();
   const showMic = dictation.supported && !isMobileLayout && !getPlatform().isNative;
 
+  // Bring what matters into view: the card being asked about, else the planner's latest message. Stay put while the
+  // user accepts or skips drafts one by one.
+  const draftCountRef = useRef(drafts.length);
+  const askedDraftId = question?.draftId;
+  const questionKind = question?.kind;
+  const hasDrafts = drafts.length > 0;
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages.length, drafts.length, busy]);
+    const isReviewing = drafts.length < draftCountRef.current;
+    draftCountRef.current = drafts.length;
+    if (isReviewing || dumpOpen || (messages.length === 0 && !hasDrafts)) return;
+    const asked = askedDraftId ? document.getElementById(draftCardId(askedDraftId)) : null;
+    const target = asked ?? (hasDrafts ? latestReplyRef.current : endRef.current);
+    target?.scrollIntoView({ block: target === endRef.current ? 'end' : 'start' });
+  }, [messages.length, drafts.length, hasDrafts, askedDraftId, questionKind, dumpOpen]);
 
   useEffect(() => {
     const focus = () => inputRef.current?.focus();
@@ -161,13 +124,7 @@ export function PlannerChat({ className }: { className?: string }) {
     await send(text);
   }, [busy, send]);
 
-  const submitContext = () => {
-    if (!context.trim()) return;
-    analyzeContext(context);
-    setContext('');
-    if (contextRef.current) contextRef.current.open = false;
-  };
-
+  const placeholder = question ? TEXT.answerPlaceholder : TEXT.composerPlaceholder;
   const fitComposer = useCallback(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -184,7 +141,7 @@ export function PlannerChat({ className }: { className?: string }) {
     el.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden';
   }, []);
 
-  useLayoutEffect(fitComposer, [input, fitComposer]);
+  useLayoutEffect(fitComposer, [input, fitComposer, dumpOpen, placeholder]);
 
   useEffect(() => {
     const el = inputRef.current;
@@ -197,9 +154,12 @@ export function PlannerChat({ className }: { className?: string }) {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [fitComposer]);
+  }, [fitComposer, dumpOpen]);
 
-  const isEmpty = messages.length === 0 && drafts.length === 0;
+  const isEmpty = messages.length === 0 && !hasDrafts;
+  // An empty chat leads with the thought dump; afterwards it opens in place of the message box.
+  const dumpInComposer = dumpOpen && !isEmpty;
+
 
   return (
     <section className={`planner-panel ${className ?? ''}`} aria-label={TEXT.title} data-tour="planner-chat">
@@ -239,15 +199,9 @@ export function PlannerChat({ className }: { className?: string }) {
       <div className="planner-scroll">
         <div className="planner-chat-body">
           {isEmpty ? (
-            <div className="flex flex-col gap-3">
-              <div className="planner-reply">
-                <span className="planner-name">
-                  <Icon name="ai" size={PLANNER_LAYOUT.iconXsPx} />
-                  {TEXT.plannerName}
-                </span>
-                <p className="m-0 font-semibold">{TEXT.emptyTitle}</p>
-                <p className="m-0 text-xs leading-snug text-muted-foreground">{TEXT.emptyHint}</p>
-              </div>
+            <div className="flex flex-col gap-4">
+              <ThoughtDump showMic={showMic} onSorted={() => setDumpOpen(false)} />
+              <span className="planner-eyebrow">{TEXT.askTitle}</span>
               <div className="planner-suggestions">
                 {TEXT.suggestions.map((suggestion) => (
                   <button key={suggestion} type="button" className="planner-pill" onClick={() => void submit(suggestion)}>
@@ -258,19 +212,19 @@ export function PlannerChat({ className }: { className?: string }) {
             </div>
           ) : null}
 
-          {messages.map((item) =>
+          {messages.map((item, index) =>
             item.role === 'user' ? (
               <div key={item.id} className="planner-bubble">
                 {item.text}
               </div>
             ) : (
-              <div key={item.id} className="planner-reply">
+              <div key={item.id} ref={index === messages.length - 1 ? latestReplyRef : undefined} className="planner-reply">
                 <span className="planner-name">
                   <Icon name="ai" size={PLANNER_LAYOUT.iconXsPx} />
                   {TEXT.plannerName}
                 </span>
-                {item.text.split(/\n\s*\n/).map((paragraph, index) => (
-                  <p key={index} className="m-0 whitespace-pre-line">{paragraph.trim()}</p>
+                {item.text.split(/\n\s*\n/).map((paragraph, paragraphIndex) => (
+                  <p key={paragraphIndex} className="m-0 whitespace-pre-line">{paragraph.trim()}</p>
                 ))}
                 {item.taskIds ? <PlannerReplyTasks taskIds={item.taskIds} tasks={tasks} onOpen={editor.show} /> : null}
                 {item.taskId && tasks.some((task) => task.id === item.taskId) ? (
@@ -292,48 +246,48 @@ export function PlannerChat({ className }: { className?: string }) {
             ),
           )}
 
+          {setAside.length > 0 ? (
+            <section className="planner-aside" aria-label={THOUGHTS.setAsideTitle}>
+              <span className="planner-eyebrow">{THOUGHTS.setAsideTitle}</span>
+              <p>{THOUGHTS.setAsideHint}</p>
+              <ul>
+                {setAside.map((thought) => (
+                  <li key={thought}>
+                    <span>{thought}</span>
+                    <button type="button" className="planner-link" onClick={() => makeTaskFromThought(thought)}>
+                      {THOUGHTS.makeTask}
+                    </button>
+                    <button type="button" className="planner-icon-btn planner-icon-btn--sm" aria-label={`${THOUGHTS.dismiss}: ${thought}`} onClick={() => dismissThought(thought)}>
+                      <Icon name="x" size={PLANNER_LAYOUT.iconXsPx} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           {drafts.length > 0 ? (
-            <div className="planner-drafts" aria-label={TEXT.draftsTitle}>
-              <div className="flex items-center justify-between gap-2 pb-2">
-                <span className="planner-eyebrow">{TEXT.draftsTitle}</span>
-                <div className="flex gap-1">
-                  <button type="button" className="planner-pill" onClick={skipAll} disabled={busy}>
-                    {TEXT.skipAll}
-                  </button>
-                  <button type="button" className="planner-pill planner-pill--dark" onClick={() => void acceptAll()} disabled={busy}>
-                    {TEXT.acceptAll}
-                  </button>
+            <section className="planner-drafts" aria-label={TEXT.draftsTitle}>
+              <div className="planner-drafts-head">
+                <div className="min-w-0">
+                  <span className="planner-eyebrow">{TEXT.draftsTitle}</span>
+                  <p>{TEXT.draftsHint}</p>
                 </div>
+                {drafts.length > 1 ? (
+                  <div className="flex gap-1">
+                    <button type="button" className="planner-pill" onClick={skipAll} disabled={busy}>
+                      {TEXT.skipAll}
+                    </button>
+                    <button type="button" className="planner-pill planner-pill--dark" onClick={() => void acceptAll()} disabled={busy}>
+                      {TEXT.acceptAll}
+                    </button>
+                  </div>
+                ) : null}
               </div>
               {drafts.map((draft) => (
-                <div key={draft.id} className="planner-draft">
-                  <div className="min-w-0">
-                    <strong>{draft.title}</strong>
-                    <small>
-                      <PlannerPriorityPill priority={draft.priority} />
-                      <span className="planner-dot" style={{ background: plannerCategoryColor(draft.category) }} />
-                      {[draft.when ? formatDraftWhen(draft.when) : null, TEXT.estimate(draft.estimatedMinutes), draft.category].filter(Boolean).join(' · ')}
-                    </small>
-                    {draft.notes ? <p className="planner-draft-note">{draft.notes}</p> : null}
-                    {draft.subtasks?.length ? (
-                      <ul className="planner-draft-steps" aria-label={TEXT.draftSubtasks}>
-                        {draft.subtasks.map((step) => (
-                          <li key={step}>{step}</li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                  <div className="flex gap-1">
-                    <button type="button" className="planner-pill" onClick={() => skipDraft(draft.id)} disabled={busy}>
-                      {TEXT.skip}
-                    </button>
-                    <button type="button" className="planner-pill planner-pill--dark" onClick={() => void acceptDraft(draft.id)} disabled={busy}>
-                      {TEXT.accept}
-                    </button>
-                  </div>
-                </div>
+                <PlannerDraftCard key={draft.id} draft={draft} isAskedAbout={question?.draftId === draft.id} />
               ))}
-            </div>
+            </section>
           ) : null}
 
           {busy ? (
@@ -353,6 +307,12 @@ export function PlannerChat({ className }: { className?: string }) {
         </div>
       </div>
 
+      {!dumpInComposer ? <PlannerQuestionCard /> : null}
+      {dumpInComposer ? (
+        <div className="planner-dump-dock">
+          <ThoughtDump showMic={showMic} autoFocus onSorted={() => setDumpOpen(false)} onClose={() => setDumpOpen(false)} />
+        </div>
+      ) : (
       <form
         className="planner-composer"
         onSubmit={(event) => {
@@ -360,23 +320,12 @@ export function PlannerChat({ className }: { className?: string }) {
           void submit(input);
         }}
       >
-        <details ref={contextRef}>
-          <summary>
-            <Icon name="plus" size={PLANNER_LAYOUT.iconXsPx} />
-            {TEXT.addContext}
-          </summary>
-          <p className="planner-context-hint">{TEXT.contextHint}</p>
-          <textarea
-            value={context}
-            onChange={(event) => setContext(event.target.value)}
-            placeholder={TEXT.contextPlaceholder}
-            aria-label={TEXT.addContext}
-          />
-          <button type="button" className="planner-pill mb-2" onClick={submitContext} disabled={!context.trim() || busy}>
-            <Icon name="ai" size={PLANNER_LAYOUT.iconXsPx} />
-            {TEXT.analyzeContext}
+        {!isEmpty ? (
+          <button type="button" className="planner-dump-open" onClick={() => setDumpOpen(true)}>
+            <Icon name="brain" size={PLANNER_LAYOUT.iconSmPx} />
+            {THOUGHTS.open}
           </button>
-        </details>
+        ) : null}
         <div className="planner-composer-row">
           <textarea
             ref={inputRef}
@@ -389,8 +338,8 @@ export function PlannerChat({ className }: { className?: string }) {
                 void submit(input);
               }
             }}
-            placeholder={TEXT.composerPlaceholder}
-            aria-label={TEXT.composerPlaceholder}
+            placeholder={placeholder}
+            aria-label={placeholder}
             enterKeyHint="send"
           />
           {showMic ? (
@@ -411,6 +360,7 @@ export function PlannerChat({ className }: { className?: string }) {
         </div>
         <div className="planner-footer">{aiSettings.enhancedPlannerEnabled ? TEXT.footerEnhanced : TEXT.footer}</div>
       </form>
+      )}
       {editor.item ? (
         <TaskDialog open={editor.open} task={editor.item} onClose={editor.close} initialDate={getDateString(new Date())} />
       ) : null}

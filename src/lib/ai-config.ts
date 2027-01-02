@@ -1205,7 +1205,7 @@ export const PLANNER_CHAT_CONFIG = {
     low: /\b(someday|maybe|eventually|low priority|whenever)\b/i,
   },
   /** Checked before the other categories so "call mom" or "plan the trip" isn't filed as work or a project. */
-  personalFirstPattern: /\b(mom|mum|dad|parents?|kids?|wife|husband|partner|grandma|grandpa|sister|brother|friends?|vet|haircut|trip|vacation|holiday|passport)\b/i,
+  personalFirstPattern: /\b(mom|mum|dad|parents?|kids?|wife|husband|partner|grandma|grandpa|sister|brother|friends?|vet|dentist|doctor|birthday|groceries|laundry|dry\s+cleaning|daycare|rent|haircut|trip|vacation|holiday|passport)\b/i,
   categoryPatterns: {
     work: /\b(meeting|client|report|email|call|review|deck|presentation|standup|invoice|proposal|deploy|code|ship|interview|sync)\b/i,
     personal: /\b(gym|workout|doctor|dentist|groceries|laundry|clean|family|birthday|dinner|run|walk|pay|bills|errand|appointment)\b/i,
@@ -1288,6 +1288,17 @@ export const PLANNER_CHAT_CONFIG = {
     tomorrowPattern: /\b(?:tomorrow|tmrw|tmr)\b/i,
     inDaysPattern: /\bin\s+(\d+)\s+days?\b/i,
     nextWeekPattern: /\bnext week\b/i,
+    /** Group: count. */
+    inWeeksPattern: /\bin\s+(\d+)\s+weeks?\b/i,
+    /** "this weekend" but not "the weekend trip", which describes the task. Group: which weekend. */
+    weekendPattern: /\b(this|next|the)\s+weekend\b(?!\s+(?:trip|getaway|away|plans?|bag|project))/i,
+    endOfWeekPattern: /\b(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?week\b/i,
+    endOfMonthPattern: /\b(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?month\b/i,
+    nextMonthPattern: /\bnext\s+month\b/i,
+    /** "expires in March" means before March starts. Group: month name. */
+    inMonthPattern: /\b(?:in|by|before)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\b(?!\s+\d)/i,
+    /** Wording that makes a day a deadline rather than the day to do it. */
+    deadlinePattern: /\b(?:by|before|due|deadline|until|end\s+of)\b/i,
     nextPrefixPattern: /\bnext\s+([a-z]+)/i,
     wordPattern: /\b([a-z]+)\b/gi,
     /** Groups: month name, day of month. */
@@ -1301,7 +1312,7 @@ export const PLANNER_CHAT_CONFIG = {
     noonPattern: /\bnoon\b/i,
     pmPattern: /^p/i,
     /** Words that introduce a date/time phrase and go with it when it is stripped from a title. */
-    leadInWords: ['on', 'at', 'by', 'for', 'due', 'this', 'next', 'until', 'to'],
+    leadInWords: ['on', 'at', 'by', 'before', 'for', 'due', 'this', 'next', 'until', 'to'],
     /** Day abbreviations that are also ordinary words; only read as days after a lead-in ("on sun"). */
     ambiguousDayWords: ['sun', 'sat', 'wed', 'mon'],
   },
@@ -1311,8 +1322,14 @@ export const PLANNER_CHAT_CONFIG = {
 export const PLANNER_ANALYSIS_CONFIG = {
   /** Breaks inside a sentence that start another task ("redo the site, also call mom", "…. Then email Sam"). */
   clauseSeparator: /(?<=[a-z0-9)][.!?])\s+(?=[A-Za-z])|(?<!(?:^|[.!?]\s+)(?:i|we|you|they|he|she|it))(?:,?\s+(?:and\s+)?also\s+)|,\s*(?:then|plus)\s+|\s+and\s+then\s+|,?\s+(?:and\s+)?(?:after\s+that|afterwards?|once\s+that'?s\s+done),?\s+|\s+and\s+(?:maybe|probably|perhaps)?\s*(?=(?:call|email|text|message|reply|send|book|buy|order|pay|fix|finish|submit|renew|schedule|cancel|return|pick\s+up|follow\s+up|clean|prepare|review|check|update|write|draft|file|read|meet)\b)/i,
+  /** Verbs that start a to-do. Used to split run-on lists and to tell a real action from a loose topic ("the car"). */
+  actionVerbPattern: /^(?:add|apply|arrange|ask|assemble|back\s+up|bake|book|brief|bring|build|buy|call|cancel|change|check|choose|clean|clear|collect|compare|complete|confirm|contact|cook|create|declutter|decide|deep\s+clean|design|do|donate|draft|drop\s+off|edit|email|exercise|figure\s+out|file|fill|find|finish|fix|follow\s+up|get|give|go|hang|help|hire|install|invite|launch|learn|look|mail|make|meet|message|mow|move|order|organi[sz]e|pack|paint|pay|phone|pick\s+up|plan|post|practice|practise|prepare|prep|print|put|read|record|redo|refill|register|remove|renew|repair|replace|reply|research|reschedule|respond|return|review|run|schedule|sell|send|set\s*up|ship|shop|sign|sort|start|stop|study|submit|switch|take|talk|tell|text|tidy|train|try|update|upload|vacuum|visit|walk|wash|water|wrap|write)\b/i,
+  /** Commas and "and" that may separate two to-dos; they only split when an action verb follows. */
+  actionSeparator: /,\s*(?:and\s+)?|\s+and\s+/gi,
+  /** A statement tacked on after a comma ("call the dentist, mom's birthday is Saturday") is its own thought. */
+  statementSeparator: /,\s+(?:and\s+)?(?=(?:(?:my|our|the)\s+)?(?:[\w'’]+\s+){1,3}(?:is|are|was|needs|expires?|keeps?|won'?t|stopped)\b)/i,
   /** Filler that doesn't belong in a task title; stripped repeatedly from the start. */
-  fillerPrefix: /^(?:(?:i|we)\s+(?:really\s+)?(?:need|have|want|got|ought)\s+to\s+|(?:i\s+think\s+)?(?:i|we)\s+(?:should|must|will|could|might|have\s+got\s+to)\s+|(?:i'?m|i\s+am|we'?re|we\s+are)?\s*going\s+to\s+|(?:maybe|probably|perhaps|eventually|definitely|really|actually|finally)\s+|i\s+think\s+|(?:i'?ll|we'?ll|gotta|need\s+to|have\s+to|got\s+to|want\s+to)\s+|(?:don'?t\s+forget|remember|make\s+sure)\s+to\s+|remind\s+me\s+to\s+|(?:todo|to-do|task|reminder)\s*[:-]\s*|please\s+|(?:and|also|then|plus)\s+)/i,
+  fillerPrefix: /^(?:(?:i|we)\s+(?:still\s+)?(?:(?:keep|kept)|(?:have\s+)?been|'?ve\s+been)\s+meaning\s+to\s+|(?:i|we)'?ve\s+been\s+meaning\s+to\s+|(?:i|we)\s+never\s+get\s+(?:a)?round\s+to\s+|(?:i|we)\s+(?:would|'?d)\s+(?:like|love)\s+to\s+|(?:i|we)'d\s+(?:like|love)\s+to\s+|(?:i|we)\s+still\s+(?:need|have)\s+to\s+|(?:i|we)\s+(?:really\s+)?(?:need|have|want|got|ought)\s+to\s+|(?:i\s+think\s+)?(?:i|we)\s+(?:should|must|will|could|might|have\s+got\s+to)\s+|(?:i'?m|i\s+am|we'?re|we\s+are)?\s*going\s+to\s+|(?:maybe|probably|perhaps|eventually|definitely|really|actually|finally)\s+|i\s+think\s+|(?:i'?ll|we'?ll|gotta|need\s+to|have\s+to|got\s+to|want\s+to)\s+|(?:don'?t\s+forget|remember|make\s+sure)\s+to\s+|remind\s+me\s+to\s+|(?:todo|to-do|task|reminder)\s*[:-]\s*|please\s+|(?:and|also|then|plus)\s+)/i,
   /** Trailing filler dropped from a title ("…at some point", "…asap"); priority is still read from the original text. */
   fillerSuffix: /\s+(?:at\s+some\s+point|sometime(?:\s+soon)?|soon(?:ish)?|asap|if\s+(?:i|we)\s+can|if\s+possible|when\s+(?:i|we)\s+(?:get|have)\s+(?:a\s+chance|time)|or\s+something|lol)$/i,
   /** Brain-dump sentences that read like a note or feeling rather than a task ("I'm so behind", "Not sure why…"). */
@@ -1323,6 +1340,31 @@ export const PLANNER_ANALYSIS_CONFIG = {
   factSentencePattern: /^(?:the|a|an|our|my|his|her|their|this|that|these|those|he|she|they|it|we|you|[A-Z][a-z]+)\s+(?:\w+\s+){0,3}?(?:is|are|was|were|wants?|needs?|said|says|thinks?|likes?|prefers?|asked|has|had|will|would|can|could|seems?|looks?|went|came|got)\b/,
   /** Words that make a sentence a task even when it starts like a note ("I'm going to call Sam", "Is it time to renew…? need to check"). */
   actionCuePattern: /\b(?:need|needs|have|has|must|should|got|gotta|want|going)\s+to\b|\b(?:remember|don'?t\s+forget|make\s+sure)\b|\b(?:todo|to-do)\b/i,
+  /**
+   * Thoughts that state a problem and imply the to-do ("the car is making that noise again" → "get the car looked at").
+   * Group 1 is the thing; group 2, when present, may hold a date, which becomes the deadline. Checked in order.
+   */
+  impliedActions: [
+    { pattern: /^(?:my\s+|our\s+|the\s+)?(.+?\b(?:birthday|anniversary|wedding|party|graduation|shower|housewarming|reunion))\s+(?:is|are)\s+(.+)$/i, action: 'plan $1' },
+    { pattern: /^(?:my\s+|our\s+|the\s+)?(.+?)\s+(?:expires?|expired|(?:is|are)\s+expir(?:ing|ed)|(?:is|are)\s+about\s+to\s+expire|(?:is|are)\s+up\s+for\s+renewal)\b\s*(.*)$/i, action: 'renew $1' },
+    { pattern: /^(?:my\s+|our\s+|the\s+)?(.*\b(?:rent|bills?|invoice|mortgage|insurance|tuition|card|fees?|taxes))\s+(?:is|are)\s+(?:over)?due\b\s*(.*)$/i, action: 'pay $1' },
+    { pattern: /^(?:my\s+|our\s+|the\s+)?(.+?)\s+(?:is|are)\s+(?:over)?due\b\s*(.*)$/i, action: 'take care of $1' },
+    { pattern: /^(?:my\s+|our\s+|the\s+)?(?!(?:i|it|he|she|they|we|you|this|that|everything|everyone|life|work|brain|head)\b)(.+?)\s+(?:(?:is|are|keeps?|has)\s+(?:been\s+)?(?:still\s+)?(?:making\s+.*\b(?:noises?|sounds?|smells?)|broken?|breaking|leaking|dripping|clogged|flickering|beeping|dead|dying|stuck|jammed|cracked|acting\s+up|not\s+working|crashing|falling\s+apart)|(?:won'?t|doesn'?t|stopped)\s+(?:work|working|start|starting|close|open|charge|charging|turn\s+on))\b.*$/i, action: 'get the $1 looked at' },
+    { pattern: /^(?:(?:we|i)(?:'?re|'?m|\s+are|\s+am)?\s+)?(?:almost\s+|nearly\s+|all\s+)?(?:out\s+of|running\s+(?:low\s+on|out\s+of)|low\s+on)\s+(?!time|energy|patience|ideas|steam|money|options|space)(.+)$/i, action: 'buy $1' },
+  ] as ReadonlyArray<{ pattern: RegExp; action: string }>,
+  /** Something not done yet ("I still haven't called the vet"). Groups: past verb, rest. */
+  notYetPattern: /^(?:(?:i|we)\s+)?(?:still\s+)?(?:haven'?t|have\s+not|never)\s+(?:even\s+)?([a-z]+)\s+(.+)$/i,
+  pastVerbs: {
+    called: 'call', emailed: 'email', texted: 'text', replied: 'reply', paid: 'pay', booked: 'book', sent: 'send',
+    finished: 'finish', started: 'start', bought: 'buy', scheduled: 'schedule', returned: 'return', written: 'write',
+    cleaned: 'clean', filed: 'file', done: 'do', fixed: 'fix', renewed: 'renew', submitted: 'submit', ordered: 'order',
+  } as Readonly<Record<string, string>>,
+  /** One-word chores people write as a noun. */
+  nounActions: {
+    groceries: 'buy groceries', laundry: 'do the laundry', dishes: 'do the dishes', taxes: 'do my taxes',
+  } as Readonly<Record<string, string>>,
+  /** Titles this short without an action verb are topics, not to-dos, so the planner asks what to do about them. */
+  maxTopicWords: 5,
   /** Shorthand expanded before parsing, so dates and wording read cleanly ("tmrw" → "tomorrow", "w/" → "with"). */
   shorthand: [
     [/\btmrw\b|\btmr\b|\btmrow\b/gi, 'tomorrow'],
@@ -1343,6 +1385,8 @@ export const PLANNER_ANALYSIS_CONFIG = {
     [/\bwont\b/gi, "won't"],
     [/\bim\b/gi, "I'm"],
     [/\bive\b/gi, "I've"],
+    [/\bhavent\b/gi, "haven't"],
+    [/\b(mom|mum|dad)s(?=\s+[a-z])/gi, "$1's"],
   ] as ReadonlyArray<readonly [RegExp, string]>,
   /** A leading "-ing" verb becomes a command ("Calling mom" → "Call mom"). Nouns like "meeting" are left alone. */
   imperativeVerbs: {
@@ -1367,7 +1411,7 @@ export const PLANNER_ANALYSIS_CONFIG = {
   /** Email openers: a greeting followed only by names ("Hi Stephen", "Hello team,"), so "hey call mom" still counts as a task. Case-sensitive for names. */
   greetingPattern: /^(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear)(?:\s+(?:[A-Z][\w'-]*|team|all|everyone|there|folks))*\s*[,!.]?\s*$|^(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear)\b[^.!?]{0,40},\s*$/,
   /** Discourse fillers at the start of a sentence, dropped before it is read ("ok so this week is crazy" → "this week is crazy"). */
-  leadingChatterPattern: /^(?:(?:ok(?:ay)?|well|anyway|alright|um+|uh+|hey|hi|hello)\b[,\s]+(?:so\b[,\s]+)?|so,\s+)+/i,
+  leadingChatterPattern: /^(?:ugh+\b[,\s]+|(?:ok(?:ay)?|well|anyway|alright|um+|uh+|hey|hi|hello)\b[,\s]+(?:so\b[,\s]+)?|so,\s+)+/i,
   /** A sign-off on its own line; the signature lines after it (name, title, phone) are not tasks. */
   signOffPattern: /^(?:best|regards|kind\s+regards|best\s+regards|warm\s+regards|sincerely|thanks|thank\s+you|cheers|talk\s+soon|speak\s+soon)\b[,!.\s]*$|^sent\s+from\s+my\b/i,
   /** Requests addressed to the reader become the task itself ("Could you send the deck by Friday?" → "send the deck by Friday"). Replacements stay lowercase so they read as commands, not statements. */
@@ -1382,12 +1426,12 @@ export const PLANNER_ANALYSIS_CONFIG = {
   /** Extra time per subtask on top of the base estimate, so broken-down tasks aren't booked too short. */
   minutesPerStepFloor: 15,
   /** Quick one-step actions ("Email the accountant about taxes") never get template subtasks. */
-  quickActionPattern: /^(?:email|call|phone|text|message|reply|ask|remind|ping|tell|send|forward|book|confirm|cancel)\b/i,
+  quickActionPattern: /^(?:email|call|phone|text|message|reply|ask|remind|ping|tell|send|forward|book|confirm|cancel|get\s+.+\s+looked\s+at)\b/i,
   /**
    * Follow-up work on something already underway or a single errand ("Finish the report", "Update the app",
    * "Buy a laptop"): no template steps unless the text also reads as broad scope.
    */
-  narrowScopePattern: /^(?:finish|finali[sz]e|wrap\s+up|review|edit|proofread|polish|tweak|touch\s+up|update|fix|patch|submit|print|sign|file|upload|share|publish|check|verify|buy|order|pay|renew|return|pick\s+up|drop\s+off|grab|look\s+(?:at|into)|read|watch)\b/i,
+  narrowScopePattern: /^(?:finish|finali[sz]e|wrap\s+up|review|edit|proofread|polish|tweak|touch\s+up|update|fix|patch|submit|print|sign|file(?!\b.*\btax)|upload|share|publish|check|verify|buy|order|pay|renew|return|pick\s+up|drop\s+off|grab|look\s+(?:at|into)|read|watch)\b/i,
   /** Wording that makes even a follow-up a bigger job ("Update the whole website", "Fix all the bugs from scratch"). */
   broadScopePattern: /\b(?:whole|entire|full|complete(?:ly)?|all\s+(?:of\s+)?(?:the|my|our)|from\s+scratch|end[-\s]to[-\s]end|overhaul|top\s+to\s+bottom|start\s+to\s+finish)\b/i,
   /** A duration the user gave below this many minutes means the item is a single sitting, so it gets no steps. */
@@ -1409,8 +1453,45 @@ export const PLANNER_ANALYSIS_CONFIG = {
   ] as ReadonlyArray<{ pattern: RegExp; steps: readonly string[] }>,
   /** Steps for anything the lists do not recognize. */
   smallSteps: ['Get out or open what you need', 'Work on it for 5 minutes', 'Keep going with the main part', 'Check it over and finish'],
+  /** Openers that usually mean more than one step, even when no template below fits. */
+  multiStepPattern: /^(?:plan|organi[sz]e|set\s*up|build|launch|learn|figure\s+out|sort\s+out|prepare\s+for|apply\s+(?:for|to)|start\s+(?:a|an|my|our)|get\s+.+\s+ready|find\s+a\s+new|look\s+for\s+a\s+new|turn\s+.+\s+into|redo|remodel|renovate)\s+\S+/i,
   /** Common bigger tasks and the steps they usually take. Checked in order; the first match wins. */
   templates: [
+    {
+      pattern: /\b(?:plan|organi[sz]e|arrange|book|prepare\s+for)\b.*\b(?:trip|vacation|holiday|honeymoon|getaway|travel)\b/i,
+      minutesPerStep: 30,
+      steps: ['Pick the dates and a budget', 'Check passports, visas and time off', 'Book travel', 'Book a place to stay', 'List what to see and do', 'Pack'],
+    },
+    {
+      pattern: /\b(?:start|launch|create|record)\b.*\b(?:podcast|youtube\s+channel|blog|newsletter|channel)\b/i,
+      minutesPerStep: 45,
+      steps: ['Choose the topic and who it is for', 'List the first five episodes or posts', 'Set up the tools and account', 'Make the first one', 'Publish it and share it'],
+    },
+    {
+      pattern: /\b(?:find|look\s+for|get|search\s+for|apply\s+for)\b.*\bjobs?\b|\bjob\s+(?:search|hunt\w*)\b/i,
+      minutesPerStep: 45,
+      steps: ['Write down what you want next', 'Update your resume', 'Update your online profile', 'Shortlist five openings', 'Send the first application'],
+    },
+    {
+      pattern: /\b(?:start|set\s*up|open)\b.*\b(?:business|side\s+hustle|company|llc|online\s+store|shop)\b/i,
+      minutesPerStep: 60,
+      steps: ['Write down what you will sell and to whom', 'Work out costs and pricing', 'Register the name and business', 'Set up a bank account and payments', 'Find the first customer'],
+    },
+    {
+      pattern: /\bapply\s+(?:for|to)\b.*\b(?:grant|scholarship|school|college|university|program(?:me)?|visa|loan|mortgage|funding)\b/i,
+      minutesPerStep: 45,
+      steps: ['Read the requirements and deadline', 'Gather the documents', 'Draft the answers', 'Ask someone to read it over', 'Submit it and save the confirmation'],
+    },
+    {
+      pattern: /\b(?:sort\s+out|figure\s+out|choose|switch|get|set\s*up)\b.*\b(?:insurance|benefits|retirement|pension|401k|will)\b/i,
+      minutesPerStep: 30,
+      steps: ['Find your current paperwork', 'Write down what you need covered', 'Compare two or three options', 'Ask any open questions', 'Sign up and save the documents'],
+    },
+    {
+      pattern: /\bget\b.*\b(?:room|nursery|house|home|apartment|flat|yard|garden)\b.*\bready\b/i,
+      minutesPerStep: 45,
+      steps: ['Decide what the space needs', 'Clear it out', 'Clean it', 'Buy what is missing', 'Set everything up'],
+    },
     {
       pattern: /\b(?:build|redo|redesign|rebuild|revamp|create|develop|launch|make|update|set\s*up)\b.*\b(?:website|web\s*site|site|landing\s+page|app|feature|prototype|dashboard|portal|online\s+store|shop)\b/i,
       minutesPerStep: 60,
@@ -1432,7 +1513,7 @@ export const PLANNER_ANALYSIS_CONFIG = {
       steps: ['Collect notes and sources', 'Outline the key points', 'Write the first draft', 'Review and edit', 'Share or publish it'],
     },
     {
-      pattern: /\b(?:plan|organi[sz]e|host|throw|arrange|book)\b.*\b(?:party|event|wedding|birthday|dinner|meetup|offsite|retreat|trip|vacation|holiday|conference|reunion)\b/i,
+      pattern: /\b(?:plan|organi[sz]e|host|throw|arrange|book)\b.*\b(?:party|event|wedding|birthday|dinner|meetup|offsite|retreat|conference|reunion|anniversary|graduation|shower)\b/i,
       minutesPerStep: 30,
       steps: ['Set the date and budget', 'Make the guest or attendee list', 'Book the venue or travel', 'Arrange food, supplies and details', 'Send invites and confirm'],
     },
@@ -1442,9 +1523,14 @@ export const PLANNER_ANALYSIS_CONFIG = {
       steps: ['Set the moving date and budget', 'Book movers or a truck', 'Pack room by room', 'Set up utilities, internet and change of address', 'Move in and unpack'],
     },
     {
-      pattern: /\b(?:declutter|deep\s+clean|spring\s+clean|clean\s+out|organi[sz]e|renovate|paint)\b.*\b(?:house|home|apartment|flat|garage|closet|office|room|kitchen|basement|attic|yard)\b/i,
+      pattern: /\b(?:declutter|deep\s+clean|spring\s+clean|clean\s+out|organi[sz]e|renovate|paint)\b.*\b(?:house|home|apartment|flat|garage|closet|office|room|bedroom|bathroom|kitchen|basement|attic|yard)\b/i,
       minutesPerStep: 45,
       steps: ['Pick the areas to tackle', 'Get the supplies you need', 'Sort what to keep, donate or toss', 'Work through each area', 'Take away donations and trash'],
+    },
+    {
+      pattern: /\bclean\b.*\b(?:garage|basement|attic|shed|whole\s+(?:house|apartment|flat))\b/i,
+      minutesPerStep: 45,
+      steps: ['Pick the corner to start with', 'Sort what to keep, donate or toss', 'Work through the rest one area at a time', 'Sweep and put things back', 'Take away donations and trash'],
     },
     {
       pattern: /\b(?:hire|recruit|onboard)\b/i,
@@ -1493,14 +1579,40 @@ export const PLANNER_PROJECT_CONFIG = {
     move: /\b(?:move|moving|renovat\w*|declutter)\b/i,
   },
   /** Fallback steps when the user asks for suggestions and no template fits. */
-  generalSteps: ['Define the goal and what done looks like', 'List the deliverables', 'Break the work into milestones', 'Work through each milestone', 'Review and wrap up'],
+  generalSteps: ['Write down what done looks like', 'List what you need and who to ask', 'Do the first small piece', 'Work through the rest', 'Check it over and finish'],
   minutesPerStep: 45,
   cancelPattern: /^(?:cancel|never\s*mind|nevermind|stop|forget\s+it)\b/i,
   suggestPattern: /^(?:suggest|you\s+(?:decide|pick|choose)|not\s+sure|idk|dunno|i\s+don'?t\s+know|up\s+to\s+you|whatever|any)\b/i,
+  /** "Those look right": keeps the suggested steps as they are. */
+  confirmPattern: /^(?:yes|yeah|yep|yup|ok(?:ay)?|sure|perfect|great|correct|(?:that|those|these|they|it|the\s+steps)?\s*(?:looks?|sounds?|is|are|all)\s+(?:good|right|fine|great|correct)|good|fine|keep\s+(?:them|it|those))\b[\s!.]*$/i,
+  /** "It's just one task": drops the steps. */
+  singleTaskPattern: /\b(?:just|only)\s+(?:one|a\s+single|a)\s+(?:task|thing|step)\b|\bnot\s+a\s+project\b|\bno\s+steps\b/i,
+  addStepPattern: /^(?:also|add|and|plus|include)\s+/i,
+  removeStepPattern: /^(?:remove|drop|delete|skip|no|without|don'?t\s+need)\s+/i,
   skipPattern: /^(?:skip|no\s+deadline|none|no|nope|n\/a|not\s+yet|whenever|no\s+rush)\b/i,
 } as const;
 
 export type PlannerProjectKind = keyof typeof PLANNER_PROJECT_CONFIG.kindPatterns | 'general';
+
+/** Thought dump: sorting raw thoughts, then checking a few details with the user before anything is saved. */
+export const PLANNER_THOUGHTS_CONFIG = {
+  /** A chat message with this many lines, or this long, is sorted like a thought dump. */
+  dumpMinLines: 3,
+  dumpMinChars: 220,
+  /** Questions asked after one dump, so sorting never turns into an interview. */
+  maxQuestions: 4,
+  maxSetAside: 12,
+  /** A deadline this close raises a draft with no stated priority to high. */
+  highPriorityDeadlineDays: 3,
+  estimateOptions: [15, 30, 45, 60, 90, 120, 180, 240],
+  /** Floors for work the general estimator sizes too small to book realistically. First match wins. */
+  minimumEstimates: [
+    { pattern: /^(?:finish|write|draft|prepare|create)\b.*\b(?:report|proposal|essay|paper|presentation|deck|slides|plan)\b/i, minutes: 60 },
+    { pattern: /^(?:buy|pick\s+up|drop\s+off|return|clean|tidy|fix|do\s+the)\b/i, minutes: 30 },
+  ] as ReadonlyArray<{ pattern: RegExp; minutes: number }>,
+  /** Wait for edits to settle before looking for times. */
+  slotDelayMs: 350,
+} as const;
 
 /** Opt-in enhanced planner: how much context goes with each request (the server applies its own caps too). */
 export const PLANNER_ENHANCED_CONFIG = {
@@ -1510,4 +1622,7 @@ export const PLANNER_ENHANCED_CONFIG = {
   /** Estimates outside this range from the AI are replaced by the on-device estimate. */
   minEstimateMinutes: 5,
   maxEstimateMinutes: 480,
+  /** Sends the user's answer to a question back with the draft it is about. */
+  refineRequest: (answer: string, title: string, steps: readonly string[]) =>
+    `${answer}\n\n(This answers your question about the draft "${title}"${steps.length > 0 ? `, whose subtasks are now: ${steps.join('; ')}` : ''}. Return that one draft, updated, and no question.)`,
 } as const;

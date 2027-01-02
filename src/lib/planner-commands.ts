@@ -211,6 +211,8 @@ export interface PlannerWhen {
   hasTime: boolean;
 }
 
+const FRIDAY = CONFIG.when.weekdays.indexOf('friday');
+
 function nameIndex(names: readonly string[], word: string): number {
   const value = word.toLowerCase();
   if (value.length < CONFIG.when.namePrefixLength) return -1;
@@ -263,6 +265,19 @@ function parseDay(text: string, now: Date): Date | null {
   if (when.tomorrowPattern.test(text)) return plus(1);
   const inDays = text.match(when.inDaysPattern);
   if (inDays) return plus(Number(inDays[1]));
+  const inWeeks = text.match(when.inWeeksPattern);
+  if (inWeeks) return plus(Number(inWeeks[1]) * DAYS_IN_WEEK);
+
+  const weekend = text.match(when.weekendPattern);
+  if (weekend) {
+    const isNext = weekend[1].toLowerCase() === 'next';
+    const isSunday = today.getDay() === 0;
+    const toSaturday = isSunday ? 0 : DAYS_IN_WEEK - 1 - today.getDay();
+    return plus(toSaturday + (isNext ? DAYS_IN_WEEK - (isSunday ? 1 : 0) : 0));
+  }
+  if (when.endOfWeekPattern.test(text)) return plus((FRIDAY - today.getDay() + DAYS_IN_WEEK) % DAYS_IN_WEEK);
+  if (when.endOfMonthPattern.test(text)) return new Date(today.getFullYear(), today.getMonth() + 1, 0);
+  if (when.nextMonthPattern.test(text)) return new Date(today.getFullYear(), today.getMonth() + 1, 1);
 
   const monthDay = text.match(when.monthDayPattern);
   if (monthDay) {
@@ -272,6 +287,14 @@ function parseDay(text: string, now: Date): Date | null {
       if (date < today) date.setFullYear(date.getFullYear() + 1);
       return date;
     }
+  }
+  const inMonth = text.match(when.inMonthPattern);
+  if (inMonth) {
+    const month = nameIndex(when.months, inMonth[1]);
+    const first = new Date(today.getFullYear(), month, 1);
+    if (month === today.getMonth()) return new Date(today.getFullYear(), month + 1, 0);
+    if (first < today) first.setFullYear(first.getFullYear() + 1);
+    return first;
   }
   const numeric = text.match(when.numericDatePattern);
   if (numeric) {
@@ -286,7 +309,8 @@ function parseDay(text: string, now: Date): Date | null {
   const nextWeekday = next ? nameIndex(when.weekdays, next[1]) : -1;
   if (nextWeekday >= 0) {
     const ahead = (nextWeekday - today.getDay() + DAYS_IN_WEEK) % DAYS_IN_WEEK || DAYS_IN_WEEK;
-    return plus(ahead);
+    // On a Friday, "next Saturday" is not tomorrow.
+    return plus(ahead === 1 ? ahead + DAYS_IN_WEEK : ahead);
   }
   if (when.nextWeekPattern.test(text)) return plus(DAYS_IN_WEEK);
 
@@ -309,7 +333,13 @@ export function stripPlannerWhen(text: string): string {
     { pattern: when.todayPattern },
     { pattern: when.tomorrowPattern },
     { pattern: when.inDaysPattern },
+    { pattern: when.inWeeksPattern },
     { pattern: when.nextWeekPattern },
+    { pattern: when.weekendPattern },
+    { pattern: when.endOfWeekPattern },
+    { pattern: when.endOfMonthPattern },
+    { pattern: when.nextMonthPattern },
+    { pattern: when.inMonthPattern },
     { pattern: when.monthDayPattern, keep: (match) => !isMonthDay(match) },
     { pattern: when.numericDatePattern },
     { pattern: when.meridiemTimePattern },

@@ -5,7 +5,7 @@
  */
 
 import { PLANNER_ANALYSIS_CONFIG, PLANNER_PROJECT_CONFIG } from './ai-config';
-import { splitList } from './planner-commands';
+import { parsePlannerWhen, splitList } from './planner-commands';
 
 const CONFIG = PLANNER_ANALYSIS_CONFIG;
 
@@ -18,8 +18,64 @@ export interface SubtaskSuggestion {
 export function splitClauses(line: string): string[] {
   return line
     .split(CONFIG.clauseSeparator)
+    .flatMap((piece) => piece.split(CONFIG.statementSeparator))
+    .flatMap(splitActionList)
     .map((piece) => piece.trim())
     .filter(Boolean);
+}
+
+/** Does this text open with a verb that starts a to-do, once filler like "I need to" is gone? */
+export function startsWithAction(text: string): boolean {
+  return CONFIG.actionVerbPattern.test(stripFiller(text));
+}
+
+/**
+ * "call mom, pick up dry cleaning and book flights" → three pieces. Splits only where another action starts, so
+ * "buy milk, eggs and bread" and "review and edit the deck" stay whole.
+ */
+function splitActionList(text: string): string[] {
+  if (!startsWithAction(extractEmbeddedAction(text))) return [text];
+  const pieces: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(CONFIG.actionSeparator)) {
+    const index = match.index ?? 0;
+    const current = text.slice(start, index).trim();
+    const rest = text.slice(index + match[0].length);
+    const nextIsPhrase = rest.trim().split(/\s+/).length > 1;
+    if (stripFiller(current).split(/\s+/).length < 2 || !nextIsPhrase || !startsWithAction(rest)) continue;
+    pieces.push(current);
+    start = index + match[0].length;
+  }
+  pieces.push(text.slice(start));
+  return pieces;
+}
+
+/**
+ * The to-do behind a thought that only states a problem or a date ("passport expires in March" → "renew passport
+ * by March"). Null when the thought implies nothing to do.
+ */
+export function impliedAction(text: string): string | null {
+  const trimmed = normalizeShorthand(text).trim().replace(/[.!?]+$/, '');
+  if (startsWithAction(trimmed)) return null;
+  const notYet = trimmed.match(CONFIG.notYetPattern);
+  const verb = notYet ? CONFIG.pastVerbs[notYet[1].toLowerCase()] : undefined;
+  if (notYet && verb) return `${verb} ${notYet[2]}`;
+  for (const { pattern, action } of CONFIG.impliedActions) {
+    const match = trimmed.match(pattern);
+    if (!match) continue;
+    const base = action.replace('$1', match[1]);
+    // Only the date is kept from the rest of the sentence; the whole thought is saved as a note.
+    const whenText = match[2]?.split(/,|\s+(?:and|but|so)\s+/i)[0].trim() ?? '';
+    return whenText && parsePlannerWhen(whenText, new Date()) ? `${base} by ${whenText.replace(/^(?:by|on|in)\s+/i, '')}` : base;
+  }
+  return null;
+}
+
+/** A loose topic ("the car", "mom birthday") that doesn't say what to do about it. */
+export function isVagueTopic(title: string): boolean {
+  if (startsWithAction(title) || suggestSubtasks(title)) return false;
+  if (CONFIG.everydaySteps.some(({ pattern }) => pattern.test(title)) && title.trim().split(/\s+/).length > 1) return false;
+  return title.trim().split(/\s+/).length <= CONFIG.maxTopicWords;
 }
 
 /** Lower shouted text and expand texting shorthand so the rest of the parser (dates, verbs) sees full words. */
@@ -57,15 +113,21 @@ function toImperative(text: string): string {
   return verb ? verb + text.slice(match![1].length) : text;
 }
 
-/** Drop filler ("I need to", "don't forget to"), expand shorthand, use a command verb, and fix casing and punctuation. */
-export function improveTitle(title: string): string {
-  let next = tidyPunctuation(normalizeShorthand(title.trim()));
+/** Remove filler from both ends until nothing changes. */
+function stripFiller(text: string): string {
+  let next = text.trim();
   for (let previous = ''; previous !== next; ) {
     previous = next;
     next = next.replace(CONFIG.fillerPrefix, '').replace(/[\s,;:.!?-]+$/, '').replace(CONFIG.fillerSuffix, '').trim();
   }
+  return next;
+}
+
+/** Drop filler ("I need to", "don't forget to"), expand shorthand, use a command verb, and fix casing and punctuation. */
+export function improveTitle(title: string): string {
+  const next = stripFiller(tidyPunctuation(normalizeShorthand(title.trim())));
   if (!next) return title.trim();
-  return toSentenceCase(toImperative(next));
+  return toSentenceCase(CONFIG.nounActions[next.toLowerCase()] ?? toImperative(next));
 }
 
 /** A full sentence for a task description: cleaned like a title, ending with a period. */
@@ -194,8 +256,10 @@ export function suggestSubtasksIfNeeded(
   const template = suggestSubtasks(title);
   if (template || !options.allowGeneral) return template;
   const isProject =
-    PLANNER_PROJECT_CONFIG.projectPattern.test(title) &&
-    title.trim().split(/\s+/).length >= PLANNER_PROJECT_CONFIG.minTitleWords;
+    CONFIG.multiStepPattern.test(title) ||
+    (PLANNER_PROJECT_CONFIG.projectPattern.test(title) &&
+      startsWithAction(title) &&
+      title.trim().split(/\s+/).length >= PLANNER_PROJECT_CONFIG.minTitleWords);
   return isProject
     ? { steps: PLANNER_PROJECT_CONFIG.generalSteps.slice(0, CONFIG.maxSubtasks), minutesPerStep: PLANNER_PROJECT_CONFIG.minutesPerStep }
     : null;

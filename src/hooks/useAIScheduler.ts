@@ -1048,6 +1048,8 @@ export function useAIScheduler() {
       enforceMinimumHours?: boolean;
       /** Tasks about to move elsewhere: their current slots count as free. */
       ignoreTaskIds?: ReadonlySet<string>;
+      /** Times held for tasks that aren't saved yet: treated as booked. */
+      heldTasks?: Task[];
     }
   ): Promise<ScheduleResult> => {
     // Always log this - critical for debugging AI Duration Estimator
@@ -1123,7 +1125,7 @@ export function useAIScheduler() {
     
     // IMPORTANT: Use isDateInRecurrence to properly include both recurring and non-recurring tasks
     // This ensures recurring tasks are included for all days they occur on, not just their base scheduledDate
-    tasks.forEach(task => {
+    [...tasks, ...(options?.heldTasks ?? [])].forEach(task => {
       if (task.status === 'done') {
         return; // Skip done tasks
       }
