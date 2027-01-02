@@ -21,6 +21,7 @@ import {
 } from '../../lib/business-constants';
 import { getDateString } from '../../lib/utils';
 import { TaskDialog } from '../TaskDialog';
+import { miniProjectLabel } from '../../lib/mini-project';
 import { PlannerTaskRow } from './PlannerTaskRow';
 import type { Task } from '../../types';
 
@@ -133,6 +134,7 @@ export function PlannerTimeline({
             <span className="min-w-0">
               <span className="planner-eyebrow" style={{ color: 'inherit' }}>{TEXT.upNext}</span>
               <strong>{upNext.title}</strong>
+              {upNext.miniProject ? <small>{miniProjectLabel(upNext)}</small> : null}
               <small>{metaFor(upNext)}</small>
             </span>
           </button>

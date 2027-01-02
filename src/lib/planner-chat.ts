@@ -50,6 +50,16 @@ export function plannerCategoryColor(category: PlannerCategory | null): string {
   return category ? tagShade(category) : COLOR_POP_NEUTRAL;
 }
 
+/** Length and time of one step of a mini project. */
+export interface StepPlan {
+  /** Left out while the step just gets an even share of the project's total. */
+  minutes?: number;
+  slot?: string;
+  slotPinned?: boolean;
+  slotMissing?: boolean;
+  noSlot?: boolean;
+}
+
 export interface PlannerDraft {
   id: string;
   title: string;
@@ -65,6 +75,12 @@ export interface PlannerDraft {
   subtasks?: string[];
   /** The steps are the planner's guess, so it checks them with the user. */
   stepsSuggested?: boolean;
+  /** The user's choice to book steps separately or as one block. Unset: decided by size (see `spreadsSteps`). */
+  spread?: boolean;
+  /** Each step's own length and time, keyed by step title. */
+  stepPlans?: Record<string, StepPlan>;
+  /** First day the steps may start on. */
+  startOn?: string;
   /** Time the draft will be booked at if accepted now. */
   slot?: string;
   /** The user wrote or picked `slot`; the planner never moves it. */

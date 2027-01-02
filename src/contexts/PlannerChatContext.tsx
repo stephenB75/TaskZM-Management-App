@@ -8,8 +8,8 @@ import { useTeam } from './TeamContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAIScheduler, type ScheduleResult } from '../hooks/useAIScheduler';
 import { hasReachedLimit, incrementAIUsage } from '../lib/ai-scheduler-usage';
-import { PLANNER_CHAT_CONFIG, PLANNER_ENHANCED_CONFIG, PLANNER_PROJECT_CONFIG, PLANNER_THOUGHTS_CONFIG } from '../lib/ai-config';
-import { DAY_RESET_OPEN_EVENT, PLANNER_UI_TEXT, type PlannerRescheduleRange } from '../lib/navigation-constants';
+import { PLANNER_CHAT_CONFIG, PLANNER_ENHANCED_CONFIG, PLANNER_PROJECT_CONFIG, PLANNER_STEPS_CONFIG, PLANNER_THOUGHTS_CONFIG } from '../lib/ai-config';
+import { DAY_RESET_OPEN_EVENT, MINI_PROJECT_TEXT, PLANNER_UI_TEXT, type PlannerRescheduleRange } from '../lib/navigation-constants';
 import {
   detectPlannerIntent,
   draftToTask,
@@ -45,8 +45,27 @@ import { dayResetCandidates, splitDay, type DayEnergy, type DayResetPlan } from 
 import { getActiveWorkspace } from '../lib/workspace-session';
 import { describeCategoryHours, fitsForcedCategoryHours } from '../lib/category-hours-utils';
 import { breakDownSteps, cleanSteps, estimateWithSubtasks, taskTitleKey } from '../lib/planner-analysis';
+import {
+  applyStepSlots,
+  bookingTask,
+  carrySteps,
+  changeStep,
+  clearStepSlots,
+  draftBookings,
+  draftNeedsSlot,
+  draftSteps,
+  dropStepSlots,
+  needsSlot,
+  spreadsSteps,
+  startStepsOn,
+  stepBookingId,
+  stepTasks,
+  type DraftBooking,
+} from '../lib/planner-steps';
+import { endOfSlot } from '../lib/mini-project';
 import { requestEnhancedPlanner, type EnhancedPlannerDraft, type EnhancedPlannerEdit } from '../lib/api';
 import {
+  MILLISECONDS_PER_DAY,
   MILLISECONDS_PER_MINUTE,
   POMODORO_WORK_DURATION,
   RECURRENCE_NONE_CONFIG,
@@ -92,8 +111,8 @@ interface PlannerChatValue {
   skipQuestion: () => void;
   skipAllQuestions: () => void;
   updateDraft: (id: string, patch: Partial<PlannerDraft>) => void;
-  /** Look for a time on a later day than the one suggested now. */
-  tryAnotherDay: (id: string) => Promise<void>;
+  /** Look for a time on a later day than the one suggested now, for the draft or for one of its steps. */
+  tryAnotherDay: (id: string, stepKey?: string) => Promise<void>;
   /** False when auto scheduling is off or used up, so drafts get no suggested time. */
   suggestsTimes: boolean;
   acceptDraft: (id: string) => Promise<void>;
@@ -151,24 +170,38 @@ function readStoredChat(key: string): StoredChat {
 function clearSlot(draft: PlannerDraft): PlannerDraft {
   if (draft.slotPinned) return draft;
   const { slot: _slot, slotMissing: _missing, ...rest } = draft;
-  return rest;
+  return clearStepSlots(rest);
+}
+
+function startOfDay(date: Date): Date {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  return start;
 }
 
 /** A time the user wrote ("friday 3pm") is booked as written. */
 function pinStatedTime(draft: PlannerDraft): PlannerDraft {
-  return draft.when?.hasTime && !draft.when.suggested && !draft.slot
+  return draft.when?.hasTime && !draft.when.suggested && !draft.slot && !draft.spread
     ? { ...draft, slot: draft.when.date, slotPinned: true }
     : draft;
 }
 
 /** Apply a change to a draft; anything that affects where it fits sends it back for a new suggested time. */
 function patchDraft(draft: PlannerDraft, patch: Partial<PlannerDraft>): PlannerDraft {
-  const next = { ...draft, ...patch };
-  if ('slot' in patch || 'noSlot' in patch) return next;
+  let next = { ...draft, ...patch };
+  if ('slot' in patch || 'noSlot' in patch || patch.stepPlans) return next;
+  const stepsReset = 'stepPlans' in patch;
+  // Steps added or removed: the others keep their lengths and times.
+  const carries = Boolean(patch.subtasks?.length && draft.subtasks?.length && !stepsReset && spreadsSteps(draft));
+  if (carries) next = { ...next, ...carrySteps(draft, patch.subtasks as string[]) };
+  const resized = !carries && next.estimatedMinutes !== draft.estimatedMinutes;
+  if (resized) next = clearStepSlots(next, true);
   const raised = patch.priority !== undefined && patch.priority !== draft.priority && (patch.priority === 'high' || patch.priority === 'urgent');
   const moves =
     raised ||
-    next.estimatedMinutes !== draft.estimatedMinutes ||
+    stepsReset ||
+    resized ||
+    next.startOn !== draft.startOn ||
     next.category !== draft.category ||
     next.when?.date !== draft.when?.date ||
     next.when?.by !== draft.when?.by;
@@ -285,7 +318,7 @@ function taskEnd(task: Task, start: Date): number {
 }
 
 export function PlannerChatProvider({ children }: { children: React.ReactNode }) {
-  const { tasks, addTask, updateTask, availableTags, addAvailableTag, hoursSettings } = useTasks();
+  const { tasks, addTask, addTaskSeries, updateTask, availableTags, addAvailableTag, hoursSettings } = useTasks();
   const { startTimer } = usePomodoro();
   const { teamMembers } = useTeam();
   const { canEditTask, canAssignTask, canCreateTask } = usePermissions();
@@ -296,6 +329,7 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
   const { hasFeature, features } = useSubscription();
   const {
     generateSchedulePlan,
+    fetchCalendarEvents,
     scheduleAllTasks,
     rescheduleDay,
     rescheduleWeek,
@@ -368,36 +402,115 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
 
   const schedulerRef = useRef(generateSchedulePlan);
   schedulerRef.current = generateSchedulePlan;
+  const calendarRef = useRef(fetchCalendarEvents);
+  calendarRef.current = fetchCalendarEvents;
 
-  /** A saved task or another draft that is booked over this draft's time. */
-  const overlapping = useCallback((draft: PlannerDraft, drafts: PlannerDraft[] = []): string | null => {
-    if (!draft.slot) return null;
-    const start = new Date(draft.slot);
-    const end = start.getTime() + draft.estimatedMinutes * MILLISECONDS_PER_MINUTE;
-    const saved = tasksRef.current.find((task) => {
+  /** Is this time already taken by a saved task, or by another draft? */
+  const isTaken = useCallback((booking: Pick<DraftBooking, 'id' | 'slot' | 'minutes'>, drafts: PlannerDraft[] = []): boolean => {
+    const start = new Date(booking.slot).getTime();
+    const end = endOfSlot(booking.slot, booking.minutes).getTime();
+    return tasksRef.current.some((task) => {
       if (!isOpenTask(task) || !task.scheduledDate) return false;
       const other = new Date(task.scheduledDate);
-      return other.getTime() < end && start.getTime() < taskEnd(task, other);
-    });
-    if (saved) return saved.title;
-    return drafts.find((item) => {
-      if (item.id === draft.id || !item.slot) return false;
-      const other = new Date(item.slot).getTime();
-      return other < end && start.getTime() < other + item.estimatedMinutes * MILLISECONDS_PER_MINUTE;
-    })?.title ?? null;
+      return other.getTime() < end && start < taskEnd(task, other);
+    }) || drafts.flatMap(draftBookings).some((other) =>
+      other.id !== booking.id && new Date(other.slot).getTime() < end && start < endOfSlot(other.slot, other.minutes).getTime());
   }, []);
 
-  /** Open times for drafts inside category hours, daily limits and calendar events. Saves nothing. */
-  const findSlots = useCallback(async (drafts: PlannerDraft[], held: PlannerDraft[], after?: Date): Promise<Map<string, Date>> => {
+  /**
+   * Open times for drafts inside category hours, daily limits and calendar events, keyed by booking id. Saves nothing.
+   * `after` looks past a day the user turned down, for the whole draft or for one step.
+   */
+  const findSlots = useCallback(async (drafts: PlannerDraft[], held: PlannerDraft[], after?: { day: Date; stepKey?: string }): Promise<Map<string, Date>> => {
     const now = new Date();
     const base = plannerScheduleWindow(now);
-    const groups = new Map<string, { startDate: Date; endDate: Date; drafts: PlannerDraft[] }>();
+    const nextDay = (day: Date, days = 1) => {
+      const next = startOfDay(day);
+      next.setDate(next.getDate() + days);
+      return next;
+    };
+    const slots = new Map<string, Date>();
+    const heldTasks = new Map([...held, ...drafts].flatMap((draft) =>
+      draftBookings(draft).map((booking) => [booking.id, bookingTask(draft, booking)] as const)));
+    const loadedRange = { startDate: base.startDate, endDate: after ? plannerScheduleWindow(nextDay(after.day)).endDate : base.endDate };
+    for (const { startOn } of drafts) {
+      if (startOn) loadedRange.endDate = new Date(Math.max(loadedRange.endDate.getTime(), plannerScheduleWindow(new Date(startOn)).endDate.getTime()));
+    }
+    const calendarEvents = await calendarRef.current(loadedRange.startDate, loadedRange.endDate);
+
+    const place = async (tasksToPlace: Task[], range: { startDate: Date; endDate: Date }, earliest = now, latest = range.endDate) => {
+      if (tasksToPlace.length === 0 || range.startDate > range.endDate) return;
+      const unplaced = tasksToPlace.map((task) => ({ ...task, scheduledDate: null }));
+      const result = await schedulerRef.current(unplaced, range, { forceCategoryHours: true, heldTasks: [...heldTasks.values()], calendarEvents });
+      for (const { task, scheduledDate } of result.scheduled) {
+        if (scheduledDate <= now || scheduledDate < earliest || scheduledDate < range.startDate || scheduledDate > range.endDate) continue;
+        if (latest < range.endDate && endOfSlot(scheduledDate, task.estimatedTime ?? 0) > latest) continue;
+        slots.set(task.id, scheduledDate);
+        heldTasks.set(task.id, { ...task, scheduledDate: scheduledDate.toISOString() });
+      }
+    };
+
+    /** Steps go in order, a day or so apart; they only share a day when the deadline leaves too few. */
+    const placeSteps = async (draft: PlannerDraft, range: { startDate: Date; endDate: Date }) => {
+      const steps = draftSteps(draft);
+      const daysBetween = (from: Date, to: Date) => Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / MILLISECONDS_PER_DAY) + 1;
+      const perDay = Math.ceil(steps.length / Math.max(daysBetween(range.startDate, range.endDate), 1));
+      const onDay = new Map<string, number>();
+      let day = startOfDay(range.startDate);
+      let earliest = now;
+      const settle = (start: Date, minutes: number) => {
+        const key = start.toDateString();
+        onDay.set(key, (onDay.get(key) ?? 0) + 1);
+        const end = endOfSlot(start, minutes);
+        if (end > earliest) earliest = end;
+        const next = nextDay(start);
+        if (next > day) day = next;
+      };
+      for (const [index, step] of steps.entries()) {
+        if (step.slot) settle(new Date(step.slot), step.minutes);
+        if (!needsSlot(step)) continue;
+        if (after?.stepKey === step.key) day = new Date(Math.max(day.getTime(), nextDay(after.day).getTime()));
+        // A later step with a time already caps this one.
+        const capAt = steps.slice(index + 1).findIndex((item) => item.slot);
+        const cap = capAt >= 0 ? new Date(steps[index + 1 + capAt].slot as string) : null;
+        const latest = cap && cap > earliest && cap < range.endDate ? cap : range.endDate;
+        const left = (latest === cap ? steps.slice(index, index + 1 + capAt) : steps.slice(index)).filter(needsSlot).length;
+        const id = stepBookingId(draft, step.key);
+        const task = bookingTask(draft, { id, title: step.title, minutes: step.minutes });
+        const tryDays = async (from: Date, to: Date) => {
+          if (slots.has(id) || from > latest) return;
+          const endDate = endOfDay(to);
+          await place([task], { startDate: from, endDate: endDate < range.endDate ? endDate : range.endDate }, earliest, latest);
+        };
+
+        const canShare = onDay.size > 0 && after?.stepKey !== step.key;
+        if (canShare && (onDay.get(earliest.toDateString()) ?? 0) < perDay) await tryDays(startOfDay(earliest), earliest);
+        const pace = Math.min(Math.max(Math.floor(daysBetween(day, latest) / left), 1), PLANNER_STEPS_CONFIG.maxDaysBetweenSteps);
+        for (let from = day; from <= latest && !slots.has(id); from = nextDay(from, pace)) {
+          await tryDays(from, nextDay(from, pace - 1));
+          // The scheduler can offer today's earlier hours, so give the rest of the window its own try.
+          if (pace > 1 && !slots.has(id)) await tryDays(nextDay(from), nextDay(from, pace - 1));
+        }
+        // No day left of its own: share one with the step before.
+        if (canShare) await tryDays(startOfDay(earliest), earliest);
+        const slot = slots.get(id);
+        if (slot) settle(slot, step.minutes);
+      }
+    };
+
+    const groups = new Map<string, { startDate: Date; endDate: Date; drafts: PlannerDraft[]; isSteps: boolean }>();
     for (const draft of drafts) {
       let { startDate, endDate } = base;
-      if (draft.when && !draft.when.hasTime) {
+      const isSteps = spreadsSteps(draft);
+      if (isSteps && draft.startOn && new Date(draft.startOn) > startDate) {
+        startDate = startOfDay(new Date(draft.startOn));
+        endDate = plannerScheduleWindow(startDate).endDate;
+      }
+      if (draft.when && (!draft.when.hasTime || isSteps)) {
         const day = new Date(draft.when.date);
         if (endOfDay(day) >= now) {
-          if (draft.when.by) endDate = new Date(Math.min(endOfDay(day).getTime(), base.endDate.getTime()));
+          // Steps lead up to the day they are for, like a deadline.
+          if (draft.when.by || isSteps) endDate = new Date(Math.min(endOfDay(day).getTime(), endDate.getTime()));
           else {
             startDate = new Date(Math.max(day.getTime(), base.startDate.getTime()));
             endDate = endOfDay(day);
@@ -405,37 +518,28 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
         }
       }
       if (after) {
-        startDate = new Date(after);
-        startDate.setHours(0, 0, 0, 0);
-        startDate.setDate(startDate.getDate() + 1);
+        const next = nextDay(after.day);
         // The user asked for another day, so looking past the original range is fine.
-        if (startDate > endDate) endDate = plannerScheduleWindow(startDate).endDate;
+        if (isSteps || next > endDate) endDate = new Date(Math.max(endDate.getTime(), plannerScheduleWindow(next).endDate.getTime()));
+        if (!isSteps) startDate = next;
       }
-      const key = `${startDate.getTime()}-${endDate.getTime()}`;
-      const group = groups.get(key) ?? { startDate, endDate, drafts: [] };
+      if (startDate > endDate) endDate = endOfDay(startDate);
+      const key = isSteps ? draft.id : `${startDate.getTime()}-${endDate.getTime()}`;
+      const group = groups.get(key) ?? { startDate, endDate, drafts: [], isSteps };
       group.drafts.push(draft);
       groups.set(key, group);
     }
 
-    const slots = new Map<string, Date>();
-    const heldTasks = held.filter((draft) => draft.slot).map((draft) => ({ ...draftToTask(draft), scheduledDate: draft.slot as string }));
-    const place = async (group: PlannerDraft[], range: { startDate: Date; endDate: Date }) => {
-      if (group.length === 0 || range.startDate > range.endDate) return;
-      const unplaced = group.map((draft) => ({ ...draftToTask(draft), scheduledDate: null }));
-      const result = await schedulerRef.current(unplaced, range, { forceCategoryHours: true, heldTasks });
-      for (const { task, scheduledDate } of result.scheduled) {
-        if (scheduledDate <= now || scheduledDate < range.startDate || scheduledDate > range.endDate) continue;
-        slots.set(task.id, scheduledDate);
-        heldTasks.push({ ...task, scheduledDate: scheduledDate.toISOString() });
-      }
-    };
     // Tightest deadline first, so roomier drafts work around them.
     for (const group of [...groups.values()].sort((a, b) => a.endDate.getTime() - b.endDate.getTime())) {
-      await place(group.drafts, group);
+      if (group.isSteps) {
+        for (const draft of group.drafts) await placeSteps(draft, group);
+        continue;
+      }
+      await place(group.drafts.map((draft) => draftToTask(draft)), group);
       // The scheduler can only offer today's earlier hours late in the day; try again from tomorrow.
-      const tomorrow = new Date(Math.max(group.startDate.getTime(), base.startDate.getTime()));
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      await place(group.drafts.filter((draft) => !slots.has(draft.id)), { startDate: tomorrow, endDate: group.endDate });
+      const tomorrow = nextDay(new Date(Math.max(group.startDate.getTime(), base.startDate.getTime())));
+      await place(group.drafts.filter((draft) => !slots.has(draft.id)).map((draft) => draftToTask(draft)), { startDate: tomorrow, endDate: group.endDate });
     }
     return slots;
   }, []);
@@ -445,8 +549,11 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
   // Suggest a time for every draft that has none, after edits settle. Only the newest search may write its result.
   const slotSearchKey = suggestsTimes
     ? state.drafts
-        .filter((draft) => !draft.slot && !draft.slotMissing && !draft.noSlot)
-        .map((draft) => [draft.id, draft.estimatedMinutes, draft.category, draft.priority, draft.when?.date, draft.when?.by].join('|'))
+        .filter(draftNeedsSlot)
+        .map((draft) => [
+          draft.id, draft.estimatedMinutes, draft.category, draft.priority, draft.when?.date, draft.when?.by, draft.startOn,
+          ...(spreadsSteps(draft) ? draftSteps(draft).map((step) => [step.key, step.minutes, step.slot ?? needsSlot(step)].join()) : ['block']),
+        ].join('|'))
         .join('\n')
     : '';
   useEffect(() => {
@@ -454,8 +561,8 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     let stale = false;
     const timer = window.setTimeout(() => {
       const { drafts } = stateRef.current;
-      const waiting = drafts.filter((draft) => !draft.slot && !draft.slotMissing && !draft.noSlot);
-      findSlots(waiting, drafts.filter((draft) => draft.slot))
+      const waiting = drafts.filter(draftNeedsSlot);
+      findSlots(waiting, drafts)
         .catch((error) => {
           logger.warn('Could not suggest times for drafts', error);
           return new Map<string, Date>();
@@ -466,7 +573,8 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
           change((prev) => ({
             ...prev,
             drafts: prev.drafts.map((draft) => {
-              if (!ids.has(draft.id) || draft.slot || draft.noSlot) return draft;
+              if (!ids.has(draft.id) || !draftNeedsSlot(draft)) return draft;
+              if (spreadsSteps(draft)) return applyStepSlots(draft, slots);
               const slot = slots.get(draft.id);
               return slot ? { ...draft, slot: slot.toISOString() } : { ...draft, slotMissing: true };
             }),
@@ -480,47 +588,71 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
   }, [change, findSlots, slotSearchKey]);
 
   /** Create tasks for drafts at the times shown on them. */
-  const commitDrafts = useCallback(async (toCommit: PlannerDraft[]) => {
-    if (toCommit.length === 0) return;
-    const ids = new Set(toCommit.map((draft) => draft.id));
+  const commitDrafts = useCallback(async (accepted: PlannerDraft[]) => {
+    if (accepted.length === 0) return;
+    const ids = new Set(accepted.map((draft) => draft.id));
     const remaining = stateRef.current.drafts.filter((draft) => !ids.has(draft.id));
     change((prev) => ({ ...prev, drafts: prev.drafts.filter((draft) => !ids.has(draft.id)) }));
 
     const autoSchedule = canAutoSchedule();
     const now = new Date();
     // A suggested time that passed or was taken since it was shown is looked up again; a picked time always stands.
-    const ready = toCommit.filter((draft) => draft.slot && (draft.slotPinned || (new Date(draft.slot) > now && !overlapping(draft))));
-    const slots = new Map(ready.map((draft) => [draft.id, new Date(draft.slot as string)]));
-    const toPlace = toCommit.filter((draft) => !slots.has(draft.id) && !draft.noSlot);
+    const isGone = (booking: DraftBooking) => new Date(booking.slot) <= now || isTaken(booking);
+    let toCommit = accepted.map((draft) => {
+      if (spreadsSteps(draft)) return dropStepSlots(draft, isGone);
+      return draft.slot && !draft.slotPinned && draftBookings(draft).some(isGone) ? clearSlot(draft) : draft;
+    });
     if (autoSchedule) {
-      if (toCommit.some((draft) => !draft.slotPinned && !draft.noSlot)) countUsage();
-      const searchable = toPlace.filter((draft) => !draft.slotMissing);
-      if (searchable.length > 0) {
-        (await findSlots(searchable, [...ready, ...remaining])).forEach((slot, id) => slots.set(id, slot));
+      const suggests = (draft: PlannerDraft) => (spreadsSteps(draft) ? draftSteps(draft).some((step) => !step.slotPinned && !step.noSlot) : !draft.slotPinned && !draft.noSlot);
+      if (toCommit.some(suggests)) countUsage();
+      const waiting = toCommit.filter(draftNeedsSlot);
+      if (waiting.length > 0) {
+        const found = await findSlots(waiting, [...toCommit, ...remaining]);
+        toCommit = toCommit.map((draft) => {
+          if (!draftNeedsSlot(draft)) return draft;
+          if (spreadsSteps(draft)) return applyStepSlots(draft, found);
+          const slot = found.get(draft.id);
+          return slot ? { ...draft, slot: slot.toISOString() } : draft;
+        });
       }
     }
 
-    const newTasks = toCommit.map((draft) => draftToTask(draft, user?.id));
-    for (const task of newTasks) {
-      await addTask({ ...task, scheduledDate: slots.get(task.id)?.toISOString() ?? null });
+    const { replies } = PLANNER_UI_TEXT;
+    const newTasks: Task[] = [];
+    let inbox = 0;
+    for (const draft of toCommit) {
+      // With no step booked, separate tasks would only crowd the Inbox, so the project stays in one piece.
+      if (spreadsSteps(draft) && draftBookings(draft).length > 0) {
+        const steps = stepTasks(draft, user?.id);
+        await addTaskSeries(steps, MINI_PROJECT_TEXT.created(draft.title, steps.length));
+        newTasks.push(...steps);
+        inbox += draftSteps(draft).filter((step) => step.noSlot).length;
+      } else {
+        const task: Task = { ...draftToTask(draft, user?.id), scheduledDate: spreadsSteps(draft) ? null : draft.slot ?? null };
+        await addTask(task);
+        newTasks.push(task);
+        if (draft.noSlot) inbox += 1;
+      }
     }
     lastTaskIdRef.current = newTasks[newTasks.length - 1].id;
 
-    const { replies } = PLANNER_UI_TEXT;
+    const booked = newTasks.filter((task) => task.scheduledDate).map((task) => new Date(task.scheduledDate as string)).sort((a, b) => a.getTime() - b.getTime());
+    const unplaced = newTasks.length - booked.length - inbox;
+    const project = toCommit.length === 1 ? newTasks[0].miniProject : undefined;
     if (newTasks.length === 1) {
-      const slot = slots.get(newTasks[0].id);
+      const [slot] = booked;
       say(message('planner', slot ? replies.scheduledOne(newTasks[0].title, formatPlannedWhen(slot)) : replies.addedToInbox(newTasks[0].title), newTasks[0].id));
     } else {
-      const inbox = toCommit.filter((draft) => draft.noSlot).length;
-      const unplaced = newTasks.length - slots.size - inbox;
       say(message('planner', [
-        slots.size > 0 ? replies.scheduledMany(slots.size) : '',
+        project
+          ? replies.projectBooked(project.title, booked.length, dayLabel(booked[0]), dayLabel(booked[booked.length - 1]))
+          : booked.length > 0 ? replies.scheduledMany(booked.length) : '',
         unplaced > 0 ? replies.unplaced(unplaced) : '',
         inbox > 0 ? replies.sentToInbox(inbox) : '',
-      ].filter(Boolean).join(' ')));
+      ].filter(Boolean).join(' '), project ? newTasks[0].id : undefined));
     }
-    if (!autoSchedule && toPlace.length > 0) say(message('planner', replies.aiUnavailable));
-  }, [addTask, canAutoSchedule, change, countUsage, findSlots, overlapping, say, user?.id]);
+    if (!autoSchedule && unplaced > 0) say(message('planner', replies.aiUnavailable));
+  }, [addTask, addTaskSeries, canAutoSchedule, change, countUsage, findSlots, isTaken, say, user?.id]);
 
   const scheduleInbox = useCallback(() => run(async () => {
     const { replies } = PLANNER_UI_TEXT;
@@ -829,7 +961,7 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
       const { date } = pinned.when;
       const start = new Date(date);
       const suggestion: PlannerDraft = { ...pinned, when: undefined, slot: date };
-      const fits = start > new Date() && fitsForcedCategoryHours(draftToTask(suggestion), start, hoursSettings) && !overlapping(suggestion, stateRef.current.drafts);
+      const fits = start > new Date() && fitsForcedCategoryHours(draftToTask(suggestion), start, hoursSettings) && !isTaken({ ...suggestion, slot: date, minutes: suggestion.estimatedMinutes }, stateRef.current.drafts);
       return fits ? suggestion : { ...pinned, when: { date, hasTime: false, suggested: true } };
     });
     change((prev) => ({
@@ -839,15 +971,17 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
       questionTotal: prev.questionTotal + questions.length,
       questionLead: prev.questions.length > 0 ? prev.questionLead : lead,
     }));
-  }, [change, hoursSettings, overlapping]);
+  }, [change, hoursSettings, isTaken]);
 
   /** Drafts that repeat an open task are dropped; the planner points to the existing task instead. */
   const withoutExisting = useCallback((drafts: PlannerDraft[]): PlannerDraft[] => {
-    const open = new Map(tasksRef.current.filter(isOpenTask).map((task) => [taskTitleKey(task.title), task]));
+    // Listed by project too, so a project already spread over the calendar isn't added again.
+    const open = new Map(tasksRef.current.filter(isOpenTask).flatMap((task) =>
+      [task.miniProject?.title, task.title].flatMap((title) => (title ? [[taskTitleKey(title), task] as const] : []))));
     return drafts.filter((draft) => {
       const existing = open.get(taskTitleKey(draft.title));
       if (!existing) return true;
-      say(message('planner', PLANNER_UI_TEXT.replies.alreadyOnList(existing.title), existing.id));
+      say(message('planner', PLANNER_UI_TEXT.replies.alreadyOnList(draft.title), existing.id));
       return false;
     });
   }, [say]);
@@ -857,12 +991,19 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     change((prev) => ({ ...prev, drafts: prev.drafts.map((draft) => (draft.id === id ? patchDraft(draft, patch) : draft)) }));
   }, [change]);
 
-  const tryAnotherDay = useCallback((id: string) => run(async () => {
+  const tryAnotherDay = useCallback((id: string, stepKey?: string) => run(async () => {
     const { drafts } = stateRef.current;
     const draft = drafts.find((item) => item.id === id);
     if (!draft) return;
+    const step = stepKey ? draftSteps(draft).find((item) => item.key === stepKey) : undefined;
+    if (step) {
+      const open = { ...draft, ...changeStep(draft, step.key, { slot: undefined, slotPinned: false, slotMissing: false, noSlot: false }) };
+      const day = step.slot ? new Date(step.slot) : new Date();
+      updateDraft(id, applyStepSlots(open, await findSlots([open], drafts.filter((item) => item.id !== id), { day, stepKey: step.key })));
+      return;
+    }
     const after = draft.slot ? new Date(draft.slot) : new Date();
-    const slot = (await findSlots([draft], drafts.filter((item) => item.id !== id), after)).get(id);
+    const slot = (await findSlots([draft], drafts.filter((item) => item.id !== id), { day: after })).get(id);
     updateDraft(id, slot ? { slot: slot.toISOString(), slotPinned: false, slotMissing: false, noSlot: false } : { slot: undefined, slotPinned: false, slotMissing: true });
   }), [findSlots, run, updateDraft]);
 
@@ -903,6 +1044,12 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
         const when = parsePlannerWhen(command.when, new Date());
         if (!when) return false;
         const date = when.date.toISOString();
+        if (spreadsSteps(draft)) {
+          const [first] = draftSteps(draft);
+          return when.hasTime
+            ? apply(changeStep(draft, first.key, { slot: date, slotPinned: true, slotMissing: false, noSlot: false }), replies.projectStarts(draft.title, formatPlannedWhen(when.date)))
+            : apply(startStepsOn(draft, date), replies.projectStarts(draft.title, dayLabel(when.date)));
+        }
         return when.hasTime
           ? apply({ slot: date, slotPinned: true, slotMissing: false, noSlot: false }, replies.draftTime(draft.title, formatPlannedWhen(when.date)))
           : apply({ when: { date, hasTime: false }, slot: undefined, slotPinned: false, slotMissing: false, noSlot: false }, replies.draftDay(draft.title, dayLabel(when.date)));
@@ -958,6 +1105,7 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
           notes: refined.notes ?? draft.notes,
           question: undefined,
           stepsSuggested: false,
+          stepPlans: undefined,
           ...(when && !when.hasTime ? { when } : {}),
         });
         const reply = PLANNER_UI_TEXT.questions.clarified(refined.title);
@@ -1063,7 +1211,8 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     say(message('user', trimmed.length > brainDumpPreviewChars ? `${trimmed.slice(0, brainDumpPreviewChars).trimEnd()}…` : trimmed));
 
     const sortOnDevice = () => {
-      const known = [...tasksRef.current.filter(isOpenTask), ...stateRef.current.drafts].map((item) => item.title);
+      const known = [...tasksRef.current.filter(isOpenTask), ...stateRef.current.drafts].flatMap((item) =>
+        'miniProject' in item && item.miniProject ? [item.title, item.miniProject.title] : [item.title]);
       const { drafts, setAside, skippedDuplicates } = parseBrainDump(trimmed, known);
       const projects = drafts.filter((draft) => draft.subtasks?.length).length;
       const summary = PLANNER_UI_TEXT.replies.thoughtsSorted({

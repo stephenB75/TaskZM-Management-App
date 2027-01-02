@@ -9,6 +9,7 @@ import { findNextAvailableSlot, filterCalendarEventsForDay, buildCalendarConflic
 import { applyRecurrenceTimeCorrections } from '../lib/calendar-recurrence-utils';
 import { getCategoryHoursForTask, parseTimeToMinutes } from '../lib/category-hours-utils';
 import { getTaskHours, getTaskMinutes } from '../lib/daily-hours-utils';
+import { keepStepOrder } from '../lib/mini-project';
 import { logger } from '../lib/logger';
 import { TIMING_CONSTANTS, getBrowserTimezone } from '../lib/timing-constants';
 import { isDateInRecurrence } from '../lib/recurrence';
@@ -1050,6 +1051,8 @@ export function useAIScheduler() {
       ignoreTaskIds?: ReadonlySet<string>;
       /** Times held for tasks that aren't saved yet: treated as booked. */
       heldTasks?: Task[];
+      /** Events already loaded for a range that covers this one, so several searches share one request. */
+      calendarEvents?: ConflictCalendarEvent[];
     }
   ): Promise<ScheduleResult> => {
     // Always log this - critical for debugging AI Duration Estimator
@@ -1086,7 +1089,7 @@ export function useAIScheduler() {
     endDate.setHours(END_OF_DAY_HOUR, END_OF_DAY_MINUTE, END_OF_DAY_SECOND, END_OF_DAY_MILLISECOND);
     
     // Fetch calendar events asynchronously
-    const calendarEvents = await fetchCalendarEvents(startDate, endDate);
+    const calendarEvents = options?.calendarEvents ?? await fetchCalendarEvents(startDate, endDate);
     logger.debug('Fetched calendar events for auto scheduling', {
       eventCount: calendarEvents.length,
       dateRange: `${getDateString(startDate)} to ${getDateString(endDate)}`,
@@ -3887,7 +3890,7 @@ export function useAIScheduler() {
       }
     }
 
-    return { scheduled: plan, exceedsLimit, daysExceedingLimit, unscheduled };
+    return { scheduled: keepStepOrder(plan), exceedsLimit, daysExceedingLimit, unscheduled };
   };
 
   const applySchedulePlan = async (plan: SchedulePlan[], manageState: boolean = true): Promise<void> => {
@@ -4417,6 +4420,7 @@ export function useAIScheduler() {
   return {
     getUnscheduledTasks,
     generateSchedulePlan,
+    fetchCalendarEvents,
     applySchedulePlan,
     scheduleAllTasks,
     getScheduledTasksForDay,

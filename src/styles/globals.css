@@ -2117,6 +2117,19 @@ span.planner-still-open {
 .planner-draft-steps li:last-child::before {
   content: "+";
 }
+/* Each step with its own time: the title on one line, its time and length under it. */
+.planner-draft-steps[data-spread="true"] li {
+  flex-wrap: wrap;
+  padding-block: 4px;
+}
+.planner-draft-steps .planner-chips {
+  flex-basis: 100%;
+  align-items: center;
+  padding-left: 22px;
+}
+.planner-spread-toggle {
+  align-self: flex-start;
+}
 .planner-draft-actions {
   display: flex;
   align-items: center;
