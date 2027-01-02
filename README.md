@@ -3,7 +3,7 @@
 A neurodivergent-friendly task management application with AI-assisted planning, team collaboration, calendar sync, and productivity tools. Built as a Progressive Web App with React, TypeScript, and Supabase.
 
 **Live:** [app.taskzm.com](https://app.taskzm.com)  
-**Version:** 2.1.0 — *Plan your month* (January 2, 2027)
+**Version:** 2.2.0 — *See what's new* (January 2, 2027)
 
 ---
 

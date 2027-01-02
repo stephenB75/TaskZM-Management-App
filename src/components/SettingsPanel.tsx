@@ -64,6 +64,7 @@ import {
 import { toast } from '../lib/toast-wrapper';
 import { Icon } from './Icon';
 import { SettingsSection } from './settings/SettingsSection';
+import { WhatsNewList } from './settings/WhatsNewList';
 import { SettingsCategoryHeader } from './settings/SettingsCategoryHeader';
 import { SettingsToggleRow } from './settings/SettingsToggleRow';
 import { SettingsGroup } from './settings/SettingsGroup';
@@ -2948,6 +2949,15 @@ export function SettingsPanel({ onStartTour }: SettingsPanelProps) {
                         </div>
                       </div>
           
+        </SettingsSection>
+
+        <SettingsSection
+          value="whats-new"
+          icon="gift"
+          title={SETTINGS_PANEL_UI_TEXT.sections.whatsNew.title}
+          description={SETTINGS_PANEL_UI_TEXT.sections.whatsNew.description}
+        >
+          <WhatsNewList />
         </SettingsSection>
           </Accordion>
         </div>
