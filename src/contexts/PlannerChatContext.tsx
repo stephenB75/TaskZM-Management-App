@@ -7,6 +7,7 @@ import { usePomodoro } from './PomodoroContext';
 import { useTeam } from './TeamContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAIScheduler, type ScheduleResult } from '../hooks/useAIScheduler';
+import { categoryWindows, movesOffCalendarEvents } from '../lib/schedule-guard';
 import { hasReachedLimit, incrementAIUsage } from '../lib/ai-scheduler-usage';
 import { PLANNER_CHAT_CONFIG, PLANNER_ENHANCED_CONFIG, PLANNER_PROJECT_CONFIG, PLANNER_STEPS_CONFIG, PLANNER_THOUGHTS_CONFIG } from '../lib/ai-config';
 import { DAY_RESET_OPEN_EVENT, MINI_PROJECT_TEXT, PLANNER_UI_TEXT, type PlannerRescheduleRange } from '../lib/navigation-constants';
@@ -589,6 +590,32 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     };
   }, [change, findSlots, slotSearchKey]);
 
+  /**
+   * A time the user picked may overlap another task, never a calendar event: those tasks get the next free time.
+   * `eventTitle` is what was in the way, when something was.
+   */
+  const keepOffCalendar = useCallback(async (toSave: Task[]): Promise<{ tasks: Task[]; eventTitle?: string }> => {
+    const starts = toSave.flatMap((task) => (task.scheduledDate ? [new Date(task.scheduledDate)] : []));
+    if (starts.length === 0) return { tasks: toSave };
+    const first = new Date(Math.min(...starts.map((start) => start.getTime())));
+    const { endDate: until } = plannerScheduleWindow(new Date(Math.max(...starts.map((start) => start.getTime()))));
+    const events = await calendarRef.current(first, until);
+    const ids = new Set(toSave.map((task) => task.id));
+    const moves = movesOffCalendarEvents({
+      tasks: [...tasksRef.current.filter((task) => !ids.has(task.id)), ...toSave],
+      events,
+      now: new Date(),
+      until,
+      windowFor: categoryWindows(hoursSettings),
+      canMove: (task) => ids.has(task.id),
+    });
+    const movedTo = new Map(moves.map(({ task, to }) => [task.id, to.toISOString()]));
+    return {
+      tasks: toSave.map((task) => ({ ...task, scheduledDate: movedTo.get(task.id) ?? task.scheduledDate })),
+      eventTitle: moves[0]?.eventTitle,
+    };
+  }, [hoursSettings]);
+
   /** Create tasks for drafts at the times shown on them. */
   const commitDrafts = useCallback(async (accepted: PlannerDraft[]) => {
     if (accepted.length === 0) return;
@@ -622,15 +649,21 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     const { replies } = PLANNER_UI_TEXT;
     const newTasks: Task[] = [];
     let inbox = 0;
-    for (const draft of toCommit) {
-      // With no step booked, separate tasks would only crowd the Inbox, so the project stays in one piece.
-      if (spreadsSteps(draft) && draftBookings(draft).length > 0) {
-        const steps = stepTasks(draft, user?.id);
+    // With no step booked, separate tasks would only crowd the Inbox, so the project stays in one piece.
+    const isSplit = (draft: PlannerDraft) => spreadsSteps(draft) && draftBookings(draft).length > 0;
+    const planned = toCommit.map((draft) => (isSplit(draft)
+      ? stepTasks(draft, user?.id)
+      : [{ ...draftToTask(draft, user?.id), scheduledDate: spreadsSteps(draft) ? null : draft.slot ?? null }]));
+    const { tasks: clear, eventTitle } = await keepOffCalendar(planned.flat());
+    for (const [index, draft] of toCommit.entries()) {
+      const draftTasks = clear.splice(0, planned[index].length);
+      if (isSplit(draft)) {
+        const steps = draftTasks;
         await addTaskSeries(steps, MINI_PROJECT_TEXT.created(draft.title, steps.length));
         newTasks.push(...steps);
         inbox += draftSteps(draft).filter((step) => step.noSlot).length;
       } else {
-        const task: Task = { ...draftToTask(draft, user?.id), scheduledDate: spreadsSteps(draft) ? null : draft.slot ?? null };
+        const [task] = draftTasks;
         await addTask(task);
         newTasks.push(task);
         if (draft.noSlot) inbox += 1;
@@ -653,8 +686,9 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
         inbox > 0 ? replies.sentToInbox(inbox) : '',
       ].filter(Boolean).join(' '), project ? newTasks[0].id : undefined));
     }
+    if (eventTitle) say(message('planner', replies.movedOffEvent(eventTitle)));
     if (!autoSchedule && unplaced > 0) say(message('planner', replies.aiUnavailable));
-  }, [addTask, addTaskSeries, canAutoSchedule, change, countUsage, findSlots, isTaken, say, user?.id]);
+  }, [addTask, addTaskSeries, canAutoSchedule, change, countUsage, findSlots, isTaken, keepOffCalendar, say, user?.id]);
 
   const scheduleInbox = useCallback(() => run(async () => {
     const { replies } = PLANNER_UI_TEXT;
@@ -944,19 +978,21 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
           countUsage();
           start = picked;
         }
-        await updateTask(task.id, { scheduledDate: start.toISOString() });
+        const { tasks: [clear], eventTitle } = await keepOffCalendar([{ ...task, scheduledDate: start.toISOString() }]);
+        start = new Date(clear.scheduledDate as string);
+        await updateTask(task.id, { scheduledDate: clear.scheduledDate });
         const clash = tasksRef.current.find((other) => {
           if (other.id === task.id || other.status === 'done' || !other.scheduledDate) return false;
           const otherStart = new Date(other.scheduledDate);
           return otherStart.getTime() < taskEnd(task, start) && start.getTime() < taskEnd(other, otherStart);
         });
-        reply([replies.moved(task.title, formatPlannedWhen(start)), clash ? replies.overlaps(clash.title) : ''].filter(Boolean).join(' '), task.id);
+        reply([replies.moved(task.title, formatPlannedWhen(start)), eventTitle ? replies.movedOffEvent(eventTitle) : '', clash ? replies.overlaps(clash.title) : ''].filter(Boolean).join(' '), task.id);
         return true;
       }
       default:
         return false;
     }
-  }, [addAvailableTag, addTask, availableTags, canAssignTask, canAutoSchedule, canCreateTask, canEditTask, countUsage, generateSchedulePlan, hasFeature, hoursSettings, say, startTimer, teamMembers, updateTask, user?.id, user?.name]);
+  }, [addAvailableTag, addTask, availableTags, canAssignTask, canAutoSchedule, canCreateTask, canEditTask, countUsage, generateSchedulePlan, hasFeature, hoursSettings, keepOffCalendar, say, startTimer, teamMembers, updateTask, user?.id, user?.name]);
 
   /** Show new drafts and line up what to check about them. */
   const addDrafts = useCallback((drafts: PlannerDraft[], questions: PlannerQuestion[], lead = '') => {

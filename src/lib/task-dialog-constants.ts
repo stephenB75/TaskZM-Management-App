@@ -120,9 +120,15 @@ export const TASK_DIALOG_UI_TEXT = {
 
   // Conflict Resolution Dialog
   conflictResolution: {
-    title: 'Time Slot Already Taken',
-    description: (requestedTime: string, alternativeTime: string) =>
-      `The time slot ${requestedTime} is already occupied by another task. Would you like to schedule this task at ${alternativeTime} instead?`,
+    title: 'That time is taken',
+    /** `event` and `task` name what is already at the requested time; an event always wins, a task is up to the user. */
+    description: (requestedTime: string, alternativeTime: string | null, { event, task }: { event?: string; task?: string }) => {
+      const next = alternativeTime ? `The next free time is ${alternativeTime}.` : 'There is no other free time that day.';
+      if (event) return `${requestedTime} overlaps "${event}" on your calendar, and tasks can't overlap calendar events. ${next}`;
+      if (task) return `${requestedTime} overlaps "${task}". ${next} You can also keep ${requestedTime} and let them overlap.`;
+      return `${requestedTime} isn't available for this task. ${next}`;
+    },
+    keepRequested: (requestedTime: string) => `Keep ${requestedTime}`,
     useAlternative: (alternativeTime: string) => `Use ${alternativeTime}`,
   },
 

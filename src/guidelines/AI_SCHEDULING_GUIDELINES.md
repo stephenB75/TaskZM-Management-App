@@ -56,6 +56,12 @@ This document establishes the core principles and rules that the AI Scheduler mu
     - Calendar events are NOT included in the 5-hour daily limit calculation
     - Calendar events are external commitments - tasks must NOT be scheduled at the same time as calendar events
     - Validate that scheduled tasks don't have the same time as existing calendar events
+    - All-day events (holidays, birthdays, trips) don't block time
+
+#### Who May Overlap What
+- **The Auto Scheduler never overlaps anything.** `settlePlan()` in `schedule-guard.ts` has the last word on every plan: a task with no free time in the range is left unscheduled
+- **Tasks may overlap each other only by the user's own choice**, when they pick a taken time by hand and keep it
+- **No task stays on a calendar event**, however it got there. `useTasksClearOfEvents()` moves it to the next free time and tells the user. Started, done and calendar-made tasks are left alone
 
 ### 3. Chronological Order
 

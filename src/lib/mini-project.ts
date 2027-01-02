@@ -4,6 +4,7 @@
  */
 
 import { MILLISECONDS_PER_MINUTE } from './business-constants';
+import { getTaskSchedulingMinutes } from './daily-hours-utils';
 import { MINI_PROJECT_TEXT } from './navigation-constants';
 import type { Task } from '../types';
 
@@ -41,7 +42,7 @@ export function keepStepOrder<T extends { task: Task; scheduledDate: Date }>(pla
   for (const items of projects.values()) {
     const bySlot = [...items].sort((a, b) => a.scheduledDate.getTime() - b.scheduledDate.getTime());
     const byStep = [...items].sort((a, b) => (a.task.miniProject?.step ?? 0) - (b.task.miniProject?.step ?? 0));
-    const fits = byStep.every((item, index) => (item.task.estimatedTime ?? 0) <= (bySlot[index].task.estimatedTime ?? 0));
+    const fits = byStep.every((item, index) => getTaskSchedulingMinutes(item.task, { useCachedAIAnalysis: true }) <= getTaskSchedulingMinutes(bySlot[index].task, { useCachedAIAnalysis: true }));
     if (!fits) continue;
     byStep.forEach((item, index) => {
       const { scheduledDate } = bySlot[index];

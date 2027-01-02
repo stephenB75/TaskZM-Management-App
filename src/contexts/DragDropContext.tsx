@@ -5,6 +5,8 @@ import { useCalendarEventsByDate } from '../hooks/useCalendarEvents';
 import { KANBAN_TIME } from '../lib/kanban-constants';
 import { isTaskBlocked, getIncompleteDependencies, cn, getDateString, formatClockTime } from '../lib/utils';
 import { findNextAvailableSlot, formatTime, filterCalendarEventsForDayFromByDate, buildManualSchedulingSlotOptions } from '../lib/time-conflict';
+import { eventAt, taskAt } from '../lib/schedule-guard';
+import { TASK_DIALOG_UI_TEXT } from '../lib/task-dialog-constants';
 import { checkDailyLimit, getDailyHoursWarningLevel, getTaskMinutes } from '../lib/daily-hours-utils';
 import { useAI } from './AIContext';
 import { getCategoryHoursForTask } from '../lib/category-hours-utils';
@@ -26,7 +28,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../components/ui/alert-dialog';
+import { buttonVariants } from '../components/ui/button';
 import type { Task } from '../types';
+
+const CONFLICT_TEXT = TASK_DIALOG_UI_TEXT.conflictResolution;
 
 interface DragDropContextType {
   activeId: string | null;
@@ -75,8 +80,18 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
   const [pendingTaskUpdate, setPendingTaskUpdate] = useState<{
     taskId: string;
     requestedTime: Date;
-    alternativeTime: Date;
+    /** Null when the rest of the day is full. */
+    alternativeTime: Date | null;
+    /** What is already at the requested time. */
+    event?: string;
+    task?: string;
   } | null>(null);
+
+  /** What a task of this length would sit on at this time. */
+  const whatIsAt = (taskId: string, start: Date, minutes: number) => ({
+    event: eventAt(start, minutes, filterCalendarEventsForDayFromByDate(calendarEventsByDate, start))?.title,
+    task: taskAt(start, minutes, tasks, taskId)?.title,
+  });
 
   // Initialize sensors once - useSensors hook is stable and won't cause re-renders
   const sensors = useSensors(
@@ -618,13 +633,15 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
         }
       }
       
-      // Always use findNextAvailableSlot so the timeslot is not taken by another task or calendar event
-      const calendarEventsForConflict = filterCalendarEventsForDayFromByDate(calendarEventsByDate, requestedTime);
+      // A free spot is used as dropped. A taken one gets the next free time, and the user picks.
+      const clash = whatIsAt(taskId, requestedTime, taskDuration);
+      const isTaken = Boolean(clash.event || clash.task);
+      const calendarEventsForConflict = isTaken ? filterCalendarEventsForDayFromByDate(calendarEventsByDate, requestedTime) : [];
       const finalTime = findNextAvailableSlot(
         taskId,
         requestedTime,
         taskDuration,
-        tasks,
+        isTaken ? tasks : [],
         buildManualSchedulingSlotOptions({
           ensureAfterCurrentTime: isToday,
           categoryHours: categoryHours,
@@ -638,6 +655,11 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
       const requestedDateString = getDateString(requestedTime);
       const finalDateString = getDateString(finalTime);
       const noSlotOnRequestedDay = finalDateString !== requestedDateString || finalTime.getHours() >= HOURS_PER_DAY;
+      if (noSlotOnRequestedDay && clash.task && !clash.event && requestedTime > now) {
+        setPendingTaskUpdate({ taskId, requestedTime, alternativeTime: null, ...clash });
+        setConflictDialogOpen(true);
+        return;
+      }
       if (noSlotOnRequestedDay) {
         const maxHours = aiSettings.maxHoursPerDay ?? AI_DAILY_HOUR_OPTIONS.FIVE_HOURS;
         toast.error('No available time slots', {
@@ -656,6 +678,7 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
           taskId,
           requestedTime: requestedTime,
           alternativeTime: finalTime,
+          ...clash,
         });
         setConflictDialogOpen(true);
         return;
@@ -1005,12 +1028,14 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
     })();
 
     const effectiveRequested = requestedTime || startTime;
-    const calendarEventsForConflict = filterCalendarEventsForDayFromByDate(calendarEventsByDate, targetDate);
+    const clash = requestedTime ? whatIsAt(taskId, requestedTime, taskDuration) : { event: undefined, task: undefined };
+    const isFreeRequest = Boolean(requestedTime) && !clash.event && !clash.task;
+    const calendarEventsForConflict = isFreeRequest ? [] : filterCalendarEventsForDayFromByDate(calendarEventsByDate, targetDate);
     const newDate = findNextAvailableSlot(
       taskId,
       effectiveRequested,
       taskDuration,
-      tasks,
+      isFreeRequest ? [] : tasks,
       buildManualSchedulingSlotOptions({
         ensureAfterCurrentTime: isTargetToday,
         categoryHours: categoryHours,
@@ -1023,6 +1048,17 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
       return;
     }
     
+    // "No slot" comes back as midnight of the next day.
+    if (getDateString(newDate) !== getDateString(targetDate)) {
+      if (requestedTime && clash.task && !clash.event && requestedTime > new Date()) {
+        setPendingTaskUpdate({ taskId, requestedTime, alternativeTime: null, ...clash });
+        setConflictDialogOpen(true);
+      } else {
+        toast.error('No available time slots', { description: 'This day has no free time left for this task. Try another day or free up time.' });
+      }
+      return;
+    }
+
     // Check if the found time is different from requested (and we should show dialog)
     const timeDifference = requestedTime ? Math.abs(newDate.getTime() - requestedTime.getTime()) : 0;
     const shouldShowDialog = timeDifference > TIMING_CONSTANTS.dragDrop.timeDifferenceThreshold; // More than threshold difference
@@ -1033,6 +1069,7 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
         taskId,
         requestedTime: requestedTime,
         alternativeTime: newDate,
+        ...clash,
       });
       setConflictDialogOpen(true);
       return;
@@ -1050,12 +1087,10 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
 
   const activeTask = activeId ? tasks.find(t => t.id === extractTaskId(activeId)) : null;
 
-  const handleConflictConfirm = () => {
+  const placePendingTask = (time: Date) => {
     if (pendingTaskUpdate) {
-      updateTask(pendingTaskUpdate.taskId, {
-        scheduledDate: pendingTaskUpdate.alternativeTime.toISOString(),
-      });
-      toast.success(`Task scheduled for ${formatTime(pendingTaskUpdate.alternativeTime)}`);
+      updateTask(pendingTaskUpdate.taskId, { scheduledDate: time.toISOString() });
+      toast.success(`Task scheduled for ${formatTime(time)}`);
     }
     setConflictDialogOpen(false);
     setPendingTaskUpdate(null);
@@ -1249,19 +1284,29 @@ export function DragDropProvider({ children }: DragDropProviderProps) {
       <AlertDialog open={conflictDialogOpen} onOpenChange={setConflictDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Time Slot Already Taken</AlertDialogTitle>
+            <AlertDialogTitle>{CONFLICT_TEXT.title}</AlertDialogTitle>
             <AlertDialogDescription>
-              The time slot {pendingTaskUpdate && formatTime(pendingTaskUpdate.requestedTime)} is already occupied by another task.
-              Would you like to schedule this task at {pendingTaskUpdate && formatTime(pendingTaskUpdate.alternativeTime)} instead?
+              {pendingTaskUpdate && CONFLICT_TEXT.description(
+                formatTime(pendingTaskUpdate.requestedTime),
+                pendingTaskUpdate.alternativeTime && formatTime(pendingTaskUpdate.alternativeTime),
+                pendingTaskUpdate,
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={handleConflictCancel}>
               Cancel
             </AlertDialogCancel>
-            <AlertDialogAction onClick={handleConflictConfirm}>
-              Use {pendingTaskUpdate && formatTime(pendingTaskUpdate.alternativeTime)}
-            </AlertDialogAction>
+            {pendingTaskUpdate?.task && !pendingTaskUpdate.event && (
+              <AlertDialogAction className={buttonVariants({ variant: 'outline' })} onClick={() => placePendingTask(pendingTaskUpdate.requestedTime)}>
+                {CONFLICT_TEXT.keepRequested(formatTime(pendingTaskUpdate.requestedTime))}
+              </AlertDialogAction>
+            )}
+            {pendingTaskUpdate?.alternativeTime && (
+              <AlertDialogAction onClick={() => placePendingTask(pendingTaskUpdate.alternativeTime as Date)}>
+                {CONFLICT_TEXT.useAlternative(formatTime(pendingTaskUpdate.alternativeTime))}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
