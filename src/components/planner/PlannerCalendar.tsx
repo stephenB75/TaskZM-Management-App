@@ -88,7 +88,9 @@ function CalendarHeader({
   return (
     <header className="planner-header planner-calendar-header">
       <div className="min-w-0">
-        <span className="planner-eyebrow">{mode === 'week' ? TEXT.eyebrowWeek : TEXT.eyebrowMonth}</span>
+        {mode === 'month' && onPickMode ? null : (
+          <span className="planner-eyebrow">{mode === 'week' ? TEXT.eyebrowWeek : TEXT.eyebrowMonth}</span>
+        )}
         <h2 className="planner-title">{anchor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
       </div>
       <div className="flex flex-none items-center gap-1">

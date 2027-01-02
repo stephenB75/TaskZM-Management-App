@@ -3157,7 +3157,7 @@ button.planner-month-chip-open {
   background: var(--muted);
 }
 
-/* Month on an upright phone: days are too narrow for titles, so each item is a picture tile and the picked day is listed below. */
+/* Month on an upright phone: only numbers and dots, so one glance is enough. The picked day is listed below. */
 .planner-calendar-modes {
   flex: 1 0 100%;
 }
@@ -3182,85 +3182,51 @@ button.planner-month-chip-open {
   text-transform: uppercase;
   color: var(--muted-foreground);
 }
-/* `button` outranks the 44px tap-target minimum: seven of those do not fit across a small phone. */
+/* `button` outranks the 44px tap-target width: seven of those do not fit across a small phone. */
 button.phone-month-day {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: center;
+  gap: 3px;
   min-width: 0;
-  min-height: 70px;
-  padding: 3px;
+  height: 50px;
+  padding: 2px 0 0;
   border: 0;
-  border-radius: 12px;
   color: var(--foreground);
-  background: color-mix(in srgb, var(--foreground) 4%, var(--card));
-  cursor: pointer;
-}
-.phone-month-day[aria-pressed="true"] {
-  background: var(--card);
-  box-shadow: inset 0 0 0 2px var(--foreground);
-}
-.phone-month-day[data-outside="true"] {
   background: transparent;
-}
-.phone-month-day[data-outside="true"] > * {
-  opacity: 0.45;
+  cursor: pointer;
 }
 .phone-month-number {
   display: inline-grid;
   place-items: center;
-  align-self: center;
-  min-width: 19px;
-  height: 19px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 500;
 }
 .phone-month-day[aria-current="date"] .phone-month-number {
+  font-weight: 700;
+  background: var(--muted);
+}
+.phone-month-day[aria-pressed="true"] .phone-month-number {
+  font-weight: 700;
   color: var(--background);
   background: var(--foreground);
 }
-.phone-month-tiles {
-  display: grid;
-  flex: 1;
-  grid-template-columns: repeat(2, minmax(0, 19px));
-  align-content: start;
-  justify-content: center;
-  gap: 2px;
-  margin-top: 2px;
+.phone-month-dots {
+  display: flex;
+  gap: 3px;
+  height: 6px;
 }
-.phone-month-tile {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  border-radius: 7px;
-  font-size: 10px;
-  font-weight: 650;
-  color: var(--muted-foreground);
+.phone-month-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
 }
-.phone-month-tile[data-kind="event"] {
-  color: var(--event-ink, var(--planner-event-ink));
-  background: var(--event-color, var(--planner-event-bar));
-}
-.phone-month-tile[data-kind="task"] {
-  color: color-mix(in srgb, var(--planner-bar) 80%, var(--foreground));
-  background: color-mix(in srgb, var(--planner-bar) 24%, var(--card));
-}
-.dark .phone-month-tile[data-kind="task"] {
-  color: color-mix(in srgb, var(--planner-bar) 30%, var(--foreground));
-  background: color-mix(in srgb, var(--planner-bar) 52%, var(--card));
-}
-.phone-month-tile .task-picture {
-  width: auto;
-  height: auto;
-  color: inherit;
-  background: none;
-}
-.phone-month-tile[data-done="true"] {
-  opacity: 0.55;
-}
-.phone-month-day .planner-month-load {
-  margin: 2px 4px 1px;
+/* The darkest task colors would sink into the page. */
+.dark .phone-month-dots i {
+  filter: brightness(1.5);
 }
 .phone-month-heading {
   /* Brings the first item into view with the heading when a day is tapped. */
@@ -3273,15 +3239,27 @@ button.phone-month-day {
   color: var(--muted-foreground);
 }
 .phone-month-tray {
-  padding: 16px 12px 24px;
-  border-top: 1px solid var(--border);
+  padding: 0 12px 20px;
 }
-.phone-month-tray > * {
-  padding-inline: 4px;
+.phone-month-tray-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 1rem;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+  background: var(--muted);
 }
-.phone-month-tray > div + div,
-.phone-month-tray > p + div {
+.phone-month-tray > div {
   margin-top: 14px;
+}
+.phone-month-tray h3 {
+  padding-inline: 4px;
 }
 .phone-month-waiting {
   padding: 0;

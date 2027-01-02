@@ -50,7 +50,7 @@ interface MonthCalendarViewProps {
   hideHeader?: boolean;
   /** Open tasks in the parent's dialog instead of the built-in one. */
   onOpenTask?: (task: Task) => void;
-  /** Set on upright phones: picture tiles per day, with the picked day's list underneath. */
+  /** Set on upright phones: dots on the days, with the picked day's list underneath. */
   phone?: PhoneMonthControls;
 }
 
@@ -609,11 +609,8 @@ export function MonthCalendarView({
           days={calendarDays}
           weekDays={weekDays}
           eventsByDate={calendarEventsByDateData}
-          monthName={currentDate.toLocaleDateString(undefined, { month: "long" })}
-          monthTasks={monthTasks}
           unplaced={unplaced}
           stillOpen={stillOpen}
-          maxMinutes={maxMinutes}
           controls={phone}
           onOpenTask={handleTaskClick}
           onAddTask={canCreateTask ? handleAddTask : undefined}

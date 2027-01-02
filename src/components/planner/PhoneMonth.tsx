@@ -4,12 +4,12 @@ import { SwipeToComplete } from '../SwipeToComplete';
 import { AgendaEventRow } from './AgendaEventRow';
 import { PlannerTaskRow } from './PlannerTaskRow';
 import { TaskPictureBadge, TaskPriorityFlag } from './TaskPicture';
-import { MonthSummary, monthTrayGroups } from './MonthPlanTray';
+import { monthTrayGroups } from './MonthPlanTray';
 import { useTasks } from '../../contexts/TaskContext';
 import { usePlanTaskOnDay } from '../../hooks/usePlanTaskOnDay';
 import { useTaskColor } from '../../hooks/useTaskColor';
 import { PLANNER_TIMELINE_GROUP_LIMIT } from '../../lib/business-constants';
-import { calendarEventColorStyle } from '../../lib/calendar-event-color';
+import { getCalendarEventAccent } from '../../lib/calendar-event-color';
 import { getTaskMinutes } from '../../lib/daily-hours-utils';
 import { dayAgenda, type HomeAgendaItem } from '../../lib/home-task-groups';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
@@ -37,72 +37,48 @@ interface PhoneMonthDay {
   isCurrentMonth: boolean;
 }
 
-/** Soft tile with the task's picture, or a check once it is done. */
-function TaskTile({ task }: { task: Task }) {
-  const color = useTaskColor(task);
-  const done = task.status === 'done';
-  return (
-    <span className="phone-month-tile" data-kind="task" data-done={done ? 'true' : undefined} style={{ '--planner-bar': color } as React.CSSProperties}>
-      {done ? <Icon name="check-mark" size={PLANNER_LAYOUT.taskFlagPx} weight="bold" /> : <TaskPictureBadge task={task} />}
-    </span>
-  );
+/** One dot per open thing on the day, in its own color. What they are is in the day's list, not here. */
+function TaskDot({ task }: { task: Task }) {
+  return <i style={{ background: useTaskColor(task) }} />;
 }
 
 function DayCell({
   day,
   items,
   isSelected,
-  maxMinutes,
   onSelect,
 }: {
   day: PhoneMonthDay;
   items: HomeAgendaItem[];
   isSelected: boolean;
-  maxMinutes: number;
   onSelect: () => void;
 }) {
-  const limit = PLANNER_LAYOUT.phoneMonthTiles;
-  // The count takes the last tile's place.
-  const shown = items.length > limit ? items.slice(0, limit - 1) : items;
-  const booked = day.tasks.reduce((sum, task) => (task.status === 'done' ? sum : sum + getTaskMinutes(task)), 0);
-  const isFull = booked >= maxMinutes;
-  const label = [
-    day.date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
-    PLANNER_UI_TEXT.calendar.taskCount(items.length),
-    ...(isFull ? [TEXT.full] : []),
-  ].join(', ');
+  const open = items.filter((item) => item.kind === 'event' || item.task.status !== 'done');
   return (
     <button
       type="button"
       className="phone-month-day"
-      aria-label={label}
+      aria-label={`${day.date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}, ${PLANNER_UI_TEXT.calendar.taskCount(items.length)}`}
       aria-pressed={isSelected}
       aria-current={day.isToday ? 'date' : undefined}
-      data-outside={day.isCurrentMonth ? undefined : 'true'}
       onClick={onSelect}
     >
       <span className="phone-month-number">{day.date.getDate()}</span>
-      <span className="phone-month-tiles">
-        {shown.map((item) =>
+      <span className="phone-month-dots" aria-hidden>
+        {open.slice(0, PLANNER_LAYOUT.phoneMonthDots).map((item) =>
           item.kind === 'task' ? (
-            <TaskTile key={item.key} task={item.task} />
+            <TaskDot key={item.key} task={item.task} />
           ) : (
-            <span key={item.key} className="phone-month-tile" data-kind="event" style={calendarEventColorStyle(item.event.calendarColor)}>
-              <Icon name="calendar" size={PLANNER_LAYOUT.taskFlagPx} weight="fill" />
-            </span>
+            <i key={item.key} style={{ background: getCalendarEventAccent(item.event.calendarColor) }} />
           ),
         )}
-        {items.length > shown.length ? <span className="phone-month-tile">+{items.length - shown.length}</span> : null}
-      </span>
-      <span className="planner-month-load" data-full={isFull ? 'true' : undefined}>
-        <i style={{ width: `${Math.min(booked / maxMinutes, 1) * 100}%` }} />
       </span>
     </button>
   );
 }
 
 /** A task still waiting for a day: tap it to open it, or the plus to put it on the picked day. */
-function WaitingTask({ task, dayLabel, onOpen, onPlan }: { task: Task; dayLabel: string; onOpen: () => void; onPlan?: () => void }) {
+function WaitingTask({ task, dayLabel, onOpen, onPlan }: { task: Task; dayLabel: string; onOpen: () => void; onPlan: () => void }) {
   const color = useTaskColor(task);
   return (
     <div className="planner-tray-task phone-month-waiting" style={{ '--planner-bar': color } as React.CSSProperties}>
@@ -114,25 +90,20 @@ function WaitingTask({ task, dayLabel, onOpen, onPlan }: { task: Task; dayLabel:
         </span>
         <TaskPriorityFlag task={task} />
       </button>
-      {onPlan ? (
-        <button type="button" className="phone-month-plan" aria-label={TEXT.planOn(task.title, dayLabel)} onClick={onPlan}>
-          <Icon name="plus" size={PLANNER_LAYOUT.iconSmPx} weight="bold" />
-        </button>
-      ) : null}
+      <button type="button" className="phone-month-plan" aria-label={TEXT.planOn(task.title, dayLabel)} onClick={onPlan}>
+        <Icon name="plus" size={PLANNER_LAYOUT.iconSmPx} weight="bold" />
+      </button>
     </div>
   );
 }
 
-/** The month on an upright phone: a picture for everything on a day, and the picked day in full underneath. */
+/** The month on an upright phone, kept quiet on purpose: dots on the days, and only the picked day in full. */
 export function PhoneMonth({
   days,
   weekDays,
   eventsByDate,
-  monthName,
-  monthTasks,
   unplaced,
   stillOpen,
-  maxMinutes,
   controls,
   onOpenTask,
   onAddTask,
@@ -141,11 +112,8 @@ export function PhoneMonth({
   days: PhoneMonthDay[];
   weekDays: string[];
   eventsByDate: Record<string, CalendarEvent[]>;
-  monthName: string;
-  monthTasks: Task[];
   unplaced: Task[];
   stillOpen: Task[];
-  maxMinutes: number;
   controls: PhoneMonthControls;
   onOpenTask: (task: Task) => void;
   onAddTask?: (dateString: string) => void;
@@ -160,7 +128,7 @@ export function PhoneMonth({
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const todayKey = getDateString(new Date());
-  const cells = days.map((day) => {
+  const cells = days.filter((day) => day.isCurrentMonth).map((day) => {
     const key = getDateString(day.date);
     return { day, key, items: dayAgenda(day.tasks, eventsByDate[key] ?? [], day.date) };
   });
@@ -168,6 +136,10 @@ export function PhoneMonth({
   const dayLabel = selected.day.date.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   const isPast = selected.key < todayKey;
   const groups = monthTrayGroups(unplaced, stillOpen);
+  const waitingCount = unplaced.length + stillOpen.length;
+  const [trayOpen, setTrayOpen] = useState(false);
+  // Days of the last month are left blank, so the first day sits under its weekday.
+  const blanks = days.findIndex((day) => day.isCurrentMonth);
 
   const plan = async (task: Task) => {
     const previous = task.scheduledDate;
@@ -208,13 +180,13 @@ export function PhoneMonth({
         {weekDays.map((name) => (
           <span key={name} className="phone-month-weekday" aria-hidden>{name}</span>
         ))}
+        {blanks > 0 ? <span aria-hidden style={{ gridColumn: `span ${blanks}` }} /> : null}
         {cells.map(({ day, key, items }) => (
           <DayCell
             key={key}
             day={day}
             items={items}
             isSelected={key === selected.key}
-            maxMinutes={maxMinutes}
             onSelect={() => {
               void triggerSelectionHaptic();
               onSelectDay(key);
@@ -257,26 +229,24 @@ export function PhoneMonth({
         </div>
       )}
 
-      <section className="phone-month-tray" aria-label={TEXT.label}>
-        <MonthSummary monthName={monthName} monthTasks={monthTasks} />
-        {groups.length > 0 && canPlan ? (
-          <p className="planner-tray-hint">{isPast ? TEXT.pickDayHint : TEXT.tapHint(dayLabel)}</p>
-        ) : null}
-        {groups.map((group) => (
-          <div key={group.key}>
-            <h3 className="planner-eyebrow">{`${group.label} · ${group.tasks.length}`}</h3>
-            {group.tasks.slice(0, PLANNER_TIMELINE_GROUP_LIMIT).map((task) => (
-              <WaitingTask
-                key={task.id}
-                task={task}
-                dayLabel={dayLabel}
-                onOpen={() => onOpenTask(task)}
-                onPlan={canPlan && !isPast ? () => void plan(task) : undefined}
-              />
-            ))}
-          </div>
-        ))}
-      </section>
+      {canPlan && !isPast && waitingCount > 0 ? (
+        <section className="phone-month-tray">
+          <button type="button" className="phone-month-tray-toggle" aria-expanded={trayOpen} onClick={() => setTrayOpen(!trayOpen)}>
+            <span>{TEXT.toPlan(waitingCount)}</span>
+            <Icon name={trayOpen ? 'chevron-up' : 'chevron-down'} size={PLANNER_LAYOUT.iconMdPx} />
+          </button>
+          {trayOpen
+            ? groups.map((group) => (
+                <div key={group.key}>
+                  <h3 className="planner-eyebrow">{group.label}</h3>
+                  {group.tasks.slice(0, PLANNER_TIMELINE_GROUP_LIMIT).map((task) => (
+                    <WaitingTask key={task.id} task={task} dayLabel={dayLabel} onOpen={() => onOpenTask(task)} onPlan={() => void plan(task)} />
+                  ))}
+                </div>
+              ))
+            : null}
+        </section>
+      ) : null}
       <div className="phone-month-notice" role="status" data-open={notice ? 'true' : undefined}>
         {notice ? (
           <>
