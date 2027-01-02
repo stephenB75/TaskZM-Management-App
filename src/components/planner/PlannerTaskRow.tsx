@@ -9,6 +9,7 @@ import { PLANNER_LAYOUT } from '../../lib/layout-constants';
 import { PLANNER_UI_TEXT } from '../../lib/navigation-constants';
 import { miniProjectLabel } from '../../lib/mini-project';
 import { plannerCategoryColor } from '../../lib/planner-chat';
+import { TaskPictureArt } from './TaskPicture';
 import { PlannerPriorityPill } from './PlannerPriorityPill';
 import { triggerSelectionHaptic } from '../../lib/native-haptics';
 import type { Task } from '../../types';
@@ -49,6 +50,7 @@ export function PlannerTaskRow({ task, meta, onOpen }: PlannerTaskRowProps) {
       >
         <Icon name="check" size={PLANNER_LAYOUT.iconXsPx} weight="bold" />
       </button>
+      <TaskPictureArt task={task} />
       <div className="min-w-0">
         <button
           type="button"

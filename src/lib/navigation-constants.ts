@@ -139,7 +139,26 @@ export const MINI_PROJECT_TEXT = {
   created: (title: string, steps: number) => `"${title}" added in ${plural(steps, 'step')}`,
 } as const;
 
+/** Read out for the flag on urgent and high tasks. */
+export const TASK_PRIORITY_FLAG_LABEL = { urgent: 'Urgent', high: 'High priority' } as const;
+
 export const PLANNER_UI_TEXT = {
+  monthPlan: {
+    label: 'Plan the month',
+    done: (done: number, total: number) => `${done} of ${total} done`,
+    left: (time: string) => `${time} still planned`,
+    allDone: 'Everything planned is done.',
+    nothingYet: 'Nothing planned yet',
+    unplaced: 'Needs a day',
+    stillOpen: 'Still open from earlier',
+    dragHint: 'Drag a task onto a day to plan it.',
+    allPlaced: 'Every task has a day.',
+    addOn: (day: string) => `Add a task on ${day}`,
+    booked: (time: string) => `${time} of tasks planned`,
+    full: 'Full',
+    more: (count: number) => `+${count} more`,
+    less: 'Show less',
+  },
   timeline: {
     eyebrow: 'My workspace',
     title: 'Upcoming',
@@ -189,6 +208,7 @@ export const PLANNER_UI_TEXT = {
     month: 'Month',
     agendaEyebrow: (isToday: boolean, isTomorrow = false) => (isToday ? 'Today' : isTomorrow ? 'Tomorrow' : 'Agenda'),
     taskCount: (count: number) => plural(count, 'item'),
+    steps: (done: number, total: number) => `${done} of ${total} steps`,
     emptyTitle: 'Nothing planned',
     emptyHint: 'Ask the planner to fill this day.',
   },

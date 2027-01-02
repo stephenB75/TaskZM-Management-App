@@ -16,26 +16,29 @@ import {
 import { useIsMobile } from "./ui/use-mobile";
 import { CSS } from "@dnd-kit/utilities";
 import { useTasks } from "../contexts/TaskContext";
-import { useDragDrop } from "../contexts/DragDropContext";
+import { useAI } from "../contexts/AIContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useCalendar } from "../contexts/CalendarContext";
 import { useCalendarEventsByDate, type CalendarEvent } from "../hooks/useCalendarEvents";
 // Icons migrated to Icon component
 import { Icon } from "./Icon";
 import { Button } from "./ui/button";
-import { Badge } from "./ui/badge";
-import { Card } from "./ui/card";
 import { ScrollArea } from "./ui/scroll-area";
-import { cn, prepareTaskForDialog, parseCalendarEventTime, getDateString, isSeriesBaseTask, hasSeriesOccurrenceForDate, dedupeTasksForDay, dateStringToLocalDate, getTaskSortTimeOnDay, getCalendarEventSortTimeOnDay, compareChronologicalItemsOnDay, getWeekStart, formatClockTime } from "../lib/utils";
+import { cn, prepareTaskForDialog, parseCalendarEventTime, getDateString, isSeriesBaseTask, hasSeriesOccurrenceForDate, dedupeTasksForDay, dateStringToLocalDate, getTaskSortTimeOnDay, getCalendarEventSortTimeOnDay, compareChronologicalItemsOnDay, getWeekStart, formatShortClockTime } from "../lib/utils";
 import { isDateInRecurrence } from "../lib/recurrence";
-import { DraggableTaskCard } from "./DraggableTaskCard";
 import { TaskDialog } from "./TaskDialog";
 import { toast } from '../lib/toast-wrapper';
 import { DAYS_IN_WEEK, MINUTES_PER_HOUR, RECURRENCE_OCCURRENCE_ID_SUFFIX_COMPLETED, RECURRENCE_OCCURRENCE_ID_SUFFIX_SUBTASKS, RECURRENCE_SERIES_OCCURRENCE_SEPARATOR } from "../lib/business-constants";
-import { getCheckboxSizePxForWidth, getCheckboxVisualSizePxForWidth, NAV_BAR_BOTTOM_PADDING_MOBILE, MOBILE_PADDING_BOTTOM, PANEL_PADDING_BOTTOM, ICON_SIZE_LG, ICON_SIZE_XS, ICON_SIZE_SM, MAIN_BG_GRADIENT_CLASS, VIEWPORT_BREAKPOINTS } from "../lib/layout-constants";
-import { TASK_CARD_ICON_COLORS, MONTH_VIEW_LOW_PRIORITY_DARK_TEXT } from "../lib/task-card-constants";
+import { ICON_SIZE_LG, MAIN_BG_GRADIENT_CLASS, MOBILE_PADDING_BOTTOM, PANEL_PADDING_BOTTOM, PLANNER_LAYOUT } from "../lib/layout-constants";
+import { AI_DAILY_HOUR_OPTIONS } from "../lib/ai-config";
+import { getTaskMinutes } from "../lib/daily-hours-utils";
+import { isAllDayCalendarEvent, isUnfinishedTask, tasksToPlace } from "../lib/home-task-groups";
+import { titleWithProject } from "../lib/mini-project";
+import { PLANNER_UI_TEXT } from "../lib/navigation-constants";
+import { usePermissions } from "../hooks/usePermissions";
 import { useTaskColor } from "../hooks/useTaskColor";
-import { useTheme } from "../contexts/ThemeContext";
+import { MonthPlanTray } from "./planner/MonthPlanTray";
+import { TaskPictureBadge, TaskPriorityFlag } from "./planner/TaskPicture";
 import type { Task } from "../types";
 
 interface MonthCalendarViewProps {
@@ -55,7 +58,9 @@ interface DayTasks {
   isCurrentMonth: boolean;
 }
 
-// Draggable Task Component for Month View
+const MONTH_TEXT = PLANNER_UI_TEXT.monthPlan;
+
+/** One line: picture, title, then the time, which gives way to the tick circle while pointing at it. */
 function DraggableMonthTask({
   task,
   onTaskClick,
@@ -68,121 +73,56 @@ function DraggableMonthTask({
   mobileMode?: boolean;
 }) {
   const isMobile = useIsMobile() || mobileMode;
-  const { actualTheme } = useTheme();
-  const isDark = actualTheme === "dark";
   const taskColor = useTaskColor(task);
-  const [checkboxSizePx, setCheckboxSizePx] = useState(() => getCheckboxSizePxForWidth(typeof window !== "undefined" ? window.innerWidth : VIEWPORT_BREAKPOINTS.desktop));
-  const [visualSizePx, setVisualSizePx] = useState(() => getCheckboxVisualSizePxForWidth(typeof window !== "undefined" ? window.innerWidth : VIEWPORT_BREAKPOINTS.desktop));
-  useEffect(() => {
-    const onResize = () => {
-      setCheckboxSizePx(getCheckboxSizePxForWidth(window.innerWidth));
-      setVisualSizePx(getCheckboxVisualSizePxForWidth(window.innerWidth));
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ 
+  const done = task.status === "done";
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     disabled: isMobile, // Disable drag on mobile
   });
 
   const style = {
     transform: CSS.Transform.toString(transform),
-    transition:
-      transition ||
-      "transform 250ms cubic-bezier(0.25, 0.8, 0.25, 1)",
-    opacity: isDragging ? 0.7 : 1,
+    transition: transition || "transform 250ms cubic-bezier(0.25, 0.8, 0.25, 1)",
     touchAction: isMobile ? "auto" : "none", // Allow normal touch on mobile
     ["--planner-bar" as string]: taskColor,
-  };
-
-  const handleToggleComplete = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (onToggleComplete) {
-      onToggleComplete(task);
-    }
   };
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      // Without drag, dnd-kit's attributes would announce the task as disabled.
-      {...(mobileMode ? { role: "button", tabIndex: 0 } : attributes)}
-      {...(isMobile ? {} : listeners)} // Only apply drag listeners on desktop
-      className={cn(
-        "planner-task-chip text-xs p-1 transition-all relative select-none smooth-drag-transform",
-        !isMobile && "cursor-grab hover:shadow-sm active:cursor-grabbing", // Only show drag cursor on desktop
-        task.status === "done" && "opacity-60",
-      )}
+      className="planner-month-chip planner-task-chip"
+      data-done={done ? "true" : undefined}
+      data-dragging={isDragging ? "true" : undefined}
       data-dnd-kit-dragging={isDragging}
       data-sortable-id={task.id}
-      title={task.title}
-      onClick={(e) => {
-        e.stopPropagation();
-        onTaskClick(task);
-      }}
+      title={titleWithProject(task)}
     >
-      <div className="flex items-start gap-1">
-        {/* A finger-sized checkbox leaves no room for the title here, so on phones the whole chip opens the task. */}
-        {!mobileMode && <button
-          onClick={handleToggleComplete}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="flex-shrink-0 hover:opacity-80 transition-opacity mt-0.5 flex items-center justify-center"
-          style={{ minWidth: checkboxSizePx, minHeight: checkboxSizePx }}
-          aria-label={task.status === "done" ? "Mark as incomplete" : "Mark as complete"}
+      <button
+        type="button"
+        className="planner-month-chip-open"
+        // Without drag, dnd-kit's attributes would announce the task as disabled.
+        {...(isMobile ? {} : { ...attributes, ...listeners })}
+        onClick={() => onTaskClick(task)}
+      >
+        <TaskPictureBadge task={task} />
+        <strong>{task.title}</strong>
+        <TaskPriorityFlag task={task} />
+        {!mobileMode && task.scheduledDate ? <small>{formatShortClockTime(new Date(task.scheduledDate))}</small> : null}
+      </button>
+      {/* A finger-sized tick circle leaves no room for the title here, so on phones the whole chip opens the task. */}
+      {!mobileMode && onToggleComplete ? (
+        <button
+          type="button"
+          className="planner-block-check"
+          data-done={done ? "true" : undefined}
+          aria-pressed={done}
+          aria-label={done ? PLANNER_UI_TEXT.timeline.markOpen(task.title) : PLANNER_UI_TEXT.timeline.markDone(task.title)}
+          onClick={() => onToggleComplete(task)}
         >
-          <Icon name="circle"
-            size={visualSizePx}
-            className={cn(
-              "transition-colors",
-              task.status === "done"
-                ? isDark ? `${TASK_CARD_ICON_COLORS.tab.dark} ${TASK_CARD_ICON_COLORS.tabCheckboxFill.dark}` : `${TASK_CARD_ICON_COLORS.tab.light} ${TASK_CARD_ICON_COLORS.tabCheckboxFill.light}`
-                : "hover:opacity-70",
-            )}
-            style={task.status === "done" ? undefined : { color: "var(--planner-ring)" }}
-            weight={task.status === "done" ? undefined : "bold"}
-          />
-        </button>}
-        <div className="flex items-start gap-0.5 flex-1 min-w-0">
-          {!mobileMode && task.priority === "urgent" && (
-            <Icon name="alert-circle" size={ICON_SIZE_XS} className="text-red-600 flex-shrink-0 mt-0.5" />
-          )}
-          <div className="flex-1 min-w-0">
-            <p className={cn(
-              "truncate font-medium leading-tight text-[11px]",
-              task.status === "done"
-                ? "line-through text-muted-foreground"
-                : "text-foreground/90",
-              (task.priority === "low" || !task.priority) && isDark && (task.status === "done" ? MONTH_VIEW_LOW_PRIORITY_DARK_TEXT.titleDone : MONTH_VIEW_LOW_PRIORITY_DARK_TEXT.title),
-            )}>
-              {task.title}
-            </p>
-            {task.scheduledDate && (
-              <div className={cn(
-                "flex items-center gap-0.5 mt-0.5",
-                (task.priority === "low" || !task.priority) && isDark ? MONTH_VIEW_LOW_PRIORITY_DARK_TEXT.time : "text-muted-foreground",
-              )}>
-                {!mobileMode && <Icon name="clock" size={8} className="flex-shrink-0" />}
-                <span className="text-[9px] leading-none whitespace-nowrap">
-                  {formatClockTime(new Date(task.scheduledDate))}
-                </span>
-              </div>
-            )}
-          </div>
-          {/* Recurring icon in row 1 column 4 (end of row) */}
-          {task.recurrence && task.recurrence.type !== "none" && (
-            <Icon name="repeat" size={ICON_SIZE_SM} weight="duotone" className={cn("flex-shrink-0 mt-0.5", TASK_CARD_ICON_COLORS.body)} />
-          )}
-        </div>
-      </div>
+          <Icon name="check-mark" size={PLANNER_LAYOUT.taskFlagPx} weight="bold" />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -199,30 +139,19 @@ interface CalendarEventData {
   isRecurring?: boolean; // Flag indicating if this is a recurring event
 }
 
-function MonthCalendarEvent({ event, mobileMode = false }: { event: CalendarEventData; mobileMode?: boolean }) {
-  const startTime = formatClockTime(parseCalendarEventTime(event.start));
-
+function MonthCalendarEvent({ event, mobileMode = false }: { event: CalendarEvent | CalendarEventData; mobileMode?: boolean }) {
+  const allDay = isAllDayCalendarEvent(event as CalendarEvent);
   return (
     <div
-      className="planner-event-chip text-xs p-1 transition-all relative select-none"
+      className="planner-month-chip planner-event-chip"
       style={calendarEventColorStyle(event.calendarColor)}
-      title={`${event.title}${event.location ? ` - ${event.location}` : ''}`}
+      title={[event.title, event.location].filter(Boolean).join(" - ")}
     >
-      <div className="flex items-start gap-1">
-        {/* Phone cells are too narrow for the icon and a readable title; the solid fill already marks the event. */}
-        {!mobileMode && <Icon name="calendar" size={ICON_SIZE_XS} weight="fill" className="flex-shrink-0 mt-0.5" />}
-        <div className="flex-1 min-w-0">
-          <p className="truncate font-medium leading-tight text-[11px]">
-            {event.title}
-          </p>
-          <div className="flex items-center gap-0.5 mt-0.5">
-            {!mobileMode && <Icon name="clock" size={8} className="flex-shrink-0" />}
-            <span className="text-[9px] leading-none whitespace-nowrap">
-              {startTime}
-            </span>
-          </div>
-        </div>
-      </div>
+      <span className="planner-month-chip-open">
+        <Icon name="calendar" size={PLANNER_LAYOUT.iconXsPx} weight="fill" className="flex-shrink-0" />
+        <strong>{event.title}</strong>
+        {!mobileMode && !allDay ? <small>{formatShortClockTime(parseCalendarEventTime(event.start))}</small> : null}
+      </span>
     </div>
   );
 }
@@ -234,6 +163,8 @@ function DroppableDay({
   calendarEvents,
   onTaskClick,
   onToggleComplete,
+  onAddTask,
+  maxMinutes,
   isExpanded,
   onExpandToggle,
   mobileMode = false,
@@ -243,6 +174,9 @@ function DroppableDay({
   calendarEvents: CalendarEventData[];
   onTaskClick: (task: Task) => void;
   onToggleComplete?: (task: Task) => void;
+  onAddTask?: (dateString: string) => void;
+  /** Task time the user wants in a day at most; fills the day's bar. */
+  maxMinutes: number;
   isExpanded?: boolean;
   onExpandToggle?: () => void;
   mobileMode?: boolean;
@@ -282,101 +216,65 @@ function DroppableDay({
     ),
   );
   
-  const totalItems = combinedItems.length;
-  const showAllItems = isExpanded || totalItems <= 2;
-  const visibleItems = showAllItems ? combinedItems : combinedItems.slice(0, 2);
-  const remainingCount = totalItems - 2;
+  const limit = mobileMode ? PLANNER_LAYOUT.monthVisibleItemsMobile : PLANNER_LAYOUT.monthVisibleItems;
+  const remainingCount = combinedItems.length - limit;
+  const visibleItems = isExpanded ? combinedItems : combinedItems.slice(0, limit);
+
+  const bookedMinutes = taskList.reduce((sum, task) => (task.status === "done" ? sum : sum + getTaskMinutes(task)), 0);
+  const isFull = bookedMinutes >= maxMinutes;
+  const bookedLabel = PLANNER_UI_TEXT.chat.estimate(bookedMinutes);
 
   return (
-    <div ref={setNodeRef} className="w-full h-full">
-      <Card
-        className={cn(
-          "h-full w-full p-0.5 md:p-1.5 relative overflow-hidden transition-all hover:shadow-md flex flex-col",
-          mobileMode && "gap-0.5",
-          dayData.isToday &&
-            "ring-2 ring-primary bg-gradient-to-br from-primary/10 via-primary/5 to-transparent shadow-lg",
-          !dayData.isCurrentMonth && "opacity-50 bg-muted/30",
-          isOver && "ring-2 ring-neutral-500 bg-neutral-500/10",
-        )}
-      >
-        {/* Day number */}
-        <div className="flex items-center justify-between mb-0.5 flex-shrink-0 px-0.5">
-          <span
-            className={cn(
-              "text-[10px] md:text-xs font-medium text-foreground dark:text-gray-100",
-              dayData.isToday &&
-                "bg-primary text-primary-foreground dark:text-primary-foreground rounded-full h-5 w-5 md:h-6 md:w-6 flex items-center justify-center shadow-md font-bold text-[10px] md:text-xs",
-            )}
+    <div
+      ref={setNodeRef}
+      className="planner-month-day"
+      data-today={dayData.isToday ? "true" : undefined}
+      data-outside={dayData.isCurrentMonth ? undefined : "true"}
+      data-over={isOver ? "true" : undefined}
+    >
+      <div className="planner-month-day-head">
+        <span className="planner-month-day-number">{dayData.date.getDate()}</span>
+        {!mobileMode && bookedMinutes > 0 ? (
+          <small title={MONTH_TEXT.booked(bookedLabel)}>{isFull ? `${bookedLabel} · ${MONTH_TEXT.full}` : bookedLabel}</small>
+        ) : null}
+        {onAddTask ? (
+          <button
+            type="button"
+            className="planner-month-add"
+            aria-label={MONTH_TEXT.addOn(dayData.date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))}
+            onClick={() => onAddTask(dateString)}
           >
-            {dayData.date.getDate()}
-          </span>
-          {totalItems > 0 && (
-            <div className="flex items-center gap-0.5">
-              {taskList.length > 0 && (
-                <Badge
-                  variant="secondary"
-                  className="h-3.5 md:h-4 text-[9px] md:text-[10px] px-0.5 md:px-1 bg-primary/10 text-primary flex-shrink-0"
-                >
-                  {taskList.length}
-                </Badge>
-              )}
-              {calendarEvents.length > 0 && (
-                <Badge
-                  variant="secondary"
-                  className="h-3.5 md:h-4 text-[9px] md:text-[10px] px-0.5 md:px-1 bg-neutral-200 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200 flex-shrink-0"
-                >
-                  {calendarEvents.length}
-                </Badge>
-              )}
-            </div>
+            <Icon name="plus" size={PLANNER_LAYOUT.iconXsPx} weight="bold" />
+          </button>
+        ) : null}
+      </div>
+      <span className="planner-month-load" data-full={isFull ? "true" : undefined} aria-hidden>
+        <i style={{ width: `${Math.min(bookedMinutes / maxMinutes, 1) * 100}%` }} />
+      </span>
+
+      {/* Combined Tasks and Events */}
+      <SortableContext items={taskList.map((t) => t?.id).filter(Boolean)} strategy={verticalListSortingStrategy}>
+        <div className="planner-month-items">
+          {visibleItems.map((item) =>
+            item.type === "event" ? (
+              <MonthCalendarEvent key={`event-${item.data.id}`} event={item.data} mobileMode={mobileMode} />
+            ) : (
+              <DraggableMonthTask
+                key={item.data.id}
+                task={item.data}
+                onTaskClick={onTaskClick}
+                onToggleComplete={onToggleComplete}
+                mobileMode={mobileMode}
+              />
+            ),
           )}
+          {remainingCount > 0 && onExpandToggle ? (
+            <button type="button" className="planner-month-more" aria-expanded={Boolean(isExpanded)} onClick={onExpandToggle}>
+              {isExpanded ? MONTH_TEXT.less : MONTH_TEXT.more(remainingCount)}
+            </button>
+          ) : null}
         </div>
-
-        {/* Combined Tasks and Events */}
-        <SortableContext
-          items={Array.isArray(dayData.tasks) ? dayData.tasks.map((t) => t?.id).filter(Boolean) : []}
-          strategy={verticalListSortingStrategy}
-        >
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
-            {visibleItems.map((item, idx) => {
-              if (item.type === 'event') {
-                return (
-                  <MonthCalendarEvent 
-                    key={`event-${item.data.id}`} 
-                    event={item.data}
-                    mobileMode={mobileMode}
-                  />
-                );
-              } else {
-                return (
-                  <DraggableMonthTask
-                    key={item.data.id}
-                    task={item.data}
-                    onTaskClick={onTaskClick}
-                    onToggleComplete={onToggleComplete}
-                    mobileMode={mobileMode}
-                  />
-                );
-              }
-            })}
-
-            {!showAllItems && remainingCount > 0 && onExpandToggle && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onExpandToggle();
-                }}
-                className={cn(
-                  "text-center text-primary hover:text-primary/80 hover:underline flex-shrink-0 w-full transition-colors cursor-pointer",
-                  mobileMode ? "text-[11px] font-semibold py-2" : "text-[9px] py-0.5",
-                )}
-              >
-                +{remainingCount} more
-              </button>
-            )}
-          </div>
-        </SortableContext>
-      </Card>
+      </SortableContext>
     </div>
   );
 }
@@ -388,7 +286,8 @@ export function MonthCalendarView({
   onOpenTask,
 }: MonthCalendarViewProps) {
   const { tasks, updateTask } = useTasks();
-  const { activeId } = useDragDrop();
+  const { settings: aiSettings } = useAI();
+  const { canCreateTask, canEditTask } = usePermissions();
   const { accessToken } = useAuth();
   const { calendarStatus } = useCalendar();
   const [internalDate, setCurrentDate] = useState(new Date());
@@ -397,6 +296,7 @@ export function MonthCalendarView({
   const [selectedTask, setSelectedTask] = useState<Task | null>(
     null,
   );
+  const [newTaskDay, setNewTaskDay] = useState<string | undefined>(undefined);
   const [expandedDays, setExpandedDays] = useState<Set<string>>(
     new Set(),
   );
@@ -511,10 +411,20 @@ export function MonthCalendarView({
 
     // Defer state updates to next frame to avoid blocking click handler
     requestAnimationFrame(() => {
+      setNewTaskDay(undefined);
       setSelectedTask(safeTask);
       setDialogOpen(true);
     });
   };
+
+  const handleAddTask = (dateString: string) => {
+    setSelectedTask(null);
+    // With a time, so the day is read in the user's time zone and not as midnight UTC.
+    setNewTaskDay(`${dateString}T00:00:00`);
+    setDialogOpen(true);
+  };
+
+  const maxMinutes = (aiSettings.maxHoursPerDay ?? AI_DAILY_HOUR_OPTIONS.FIVE_HOURS) * MINUTES_PER_HOUR;
 
   const handleToggleComplete = (task: Task) => {
     updateTask(task.id, {
@@ -660,6 +570,13 @@ export function MonthCalendarView({
     return days;
   }, [currentDate, tasks, weekStartsOnMonday]);
 
+  const monthTasks = useMemo(() => calendarDays.flatMap((day) => (day.isCurrentMonth ? day.tasks : [])), [calendarDays]);
+  const { unplaced, stillOpen } = useMemo(() => {
+    const now = new Date();
+    const open = tasks.filter((task) => isUnfinishedTask(task, now));
+    return { stillOpen: open, unplaced: tasksToPlace(tasks, open) };
+  }, [tasks]);
+
   const monthName = currentDate.toLocaleDateString("en-US", {
     month: "long",
     year: "numeric",
@@ -669,7 +586,7 @@ export function MonthCalendarView({
     ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-  return (
+  const month = (
     <div className={cn("flex flex-col", mobileMode ? "min-h-full" : "h-full", MAIN_BG_GRADIENT_CLASS)} data-month-calendar="true" data-tour="month-calendar-view">
       {/* Calendar Header - dark mode: solid dark bar with light text/icons for visibility */}
       {!hideHeader && (
@@ -761,7 +678,8 @@ export function MonthCalendarView({
                       dateString={dateString}
                       calendarEvents={calendarEventsByDate[dateString] || []}
                       onTaskClick={handleTaskClick}
-                      onToggleComplete={handleToggleComplete}
+                      maxMinutes={maxMinutes}
+                      onToggleComplete={canEditTask ? handleToggleComplete : undefined}
                       isExpanded={expandedDays.has(dateString)}
                       onExpandToggle={() => {
                         setExpandedDays((prev) => {
@@ -783,9 +701,8 @@ export function MonthCalendarView({
               <ScrollArea ref={scrollAreaRef} className="h-full w-full">
                 <div 
                   ref={calendarGridRef}
-                  className={cn(
-                    "grid grid-cols-7 gap-0 md:gap-1.5 pb-4 w-full"
-                  )}
+                  className="planner-month-grid"
+                  data-roomy="true"
                   style={{ paddingBottom: PANEL_PADDING_BOTTOM }}
                 >
               {calendarDays.map((dayData, index) => {
@@ -797,14 +714,16 @@ export function MonthCalendarView({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ delay: index * 0.01 }}
-                    className="min-h-[90px] md:min-h-[100px] w-full aspect-square md:aspect-auto"
+                    className="min-w-0"
                   >
                     <DroppableDay
                       dayData={dayData}
                       dateString={dateString}
                       calendarEvents={calendarEventsByDate[dateString] || []}
                       onTaskClick={handleTaskClick}
-                      onToggleComplete={handleToggleComplete}
+                      onAddTask={canCreateTask ? handleAddTask : undefined}
+                      maxMinutes={maxMinutes}
+                      onToggleComplete={canEditTask ? handleToggleComplete : undefined}
                       isExpanded={expandedDays.has(dateString)}
                       onExpandToggle={() => {
                         setExpandedDays((prev) => {
@@ -836,6 +755,21 @@ export function MonthCalendarView({
           setSelectedTask(null);
         }}
         task={selectedTask}
+        initialDate={newTaskDay}
+      />
+    </div>
+  );
+
+  if (mobileMode || !hideHeader) return month;
+  return (
+    <div className="planner-month-plan" data-month-calendar="true">
+      {month}
+      <MonthPlanTray
+        monthName={currentDate.toLocaleDateString(undefined, { month: "long" })}
+        monthTasks={monthTasks}
+        unplaced={unplaced}
+        stillOpen={stillOpen}
+        onOpenTask={handleTaskClick}
       />
     </div>
   );
