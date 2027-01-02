@@ -1789,6 +1789,10 @@ export const PLANNER_LAYOUT = {
   /** Items a month cell lists before "+N more". */
   monthVisibleItems: 4,
   monthVisibleItemsMobile: 3,
+  /** Picture tiles in a day of the upright phone month; the last one becomes "+N" when there are more. */
+  phoneMonthTiles: 4,
+  /** Sideways finger travel that turns the month. */
+  monthSwipePx: 50,
   allDayRowMinPx: 28,
   /** Aligns the archive bulk-select box with the first text line of the row. */
   archiveSelectOffsetPx: 4,

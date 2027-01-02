@@ -13,7 +13,7 @@ import {
   COLOR_POP_VIOLET,
 } from './color-theme';
 import { isSameCalendarDay, isTaskOverdue } from './notification-task-filters';
-import { getCalendarEventSortTimeOnDay, parseCalendarEventTime } from './utils';
+import { getCalendarEventSortTimeOnDay, getTaskSortTimeOnDay, parseCalendarEventTime } from './utils';
 import type { CalendarEvent } from '../hooks/useCalendarEvents';
 import type { Task } from '../types';
 
@@ -87,22 +87,28 @@ export function isAllDayCalendarEvent(event: CalendarEvent): boolean {
   return atMidnight(start) && atMidnight(end) && end.getTime() > start.getTime();
 }
 
-/** Tasks scheduled on `day` merged with that day's calendar events, in time order. */
+/** Open tasks scheduled on `day` merged with that day's calendar events, in time order. */
 export function homeAgendaOn(tasks: Task[], events: CalendarEvent[], day: Date): HomeAgendaItem[] {
+  return dayAgenda(tasksScheduledOn(tasks, day), calendarEventsOn(events, day), day);
+}
+
+/** Tasks and events already known to be on `day`, in time order. Repeating tasks count by their time of day. */
+export function dayAgenda(tasks: Task[], events: CalendarEvent[], day: Date): HomeAgendaItem[] {
   const items: HomeAgendaItem[] = [
-    ...tasksScheduledOn(tasks, day).map((task) => ({
+    ...tasks.map((task) => ({
       kind: 'task' as const,
       key: `task-${task.id}`,
-      time: task.scheduledDate ? new Date(task.scheduledDate).getTime() : 0,
+      time: getTaskSortTimeOnDay(day, task),
       task,
     })),
-    ...calendarEventsOn(events, day).map((event) => ({
+    ...events.map((event) => ({
       kind: 'event' as const,
       key: `event-${event.id}`,
       time: getCalendarEventSortTimeOnDay(day, event.start),
       event,
     })),
   ];
+
   return items.sort((a, b) => a.time - b.time);
 }
 

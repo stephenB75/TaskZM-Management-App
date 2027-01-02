@@ -3157,6 +3157,202 @@ button.planner-month-chip-open {
   background: var(--muted);
 }
 
+/* Month on an upright phone: days are too narrow for titles, so each item is a picture tile and the picked day is listed below. */
+.planner-calendar-modes {
+  flex: 1 0 100%;
+}
+.planner-calendar-modes .planner-pill {
+  flex: 1;
+}
+.dark .planner-calendar-modes .planner-pill[data-active="true"] {
+  background: color-mix(in srgb, var(--foreground) 22%, var(--card));
+}
+.phone-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  touch-action: pan-y;
+}
+.phone-month-weekday {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+/* `button` outranks the 44px tap-target minimum: seven of those do not fit across a small phone. */
+button.phone-month-day {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 70px;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 4%, var(--card));
+  cursor: pointer;
+}
+.phone-month-day[aria-pressed="true"] {
+  background: var(--card);
+  box-shadow: inset 0 0 0 2px var(--foreground);
+}
+.phone-month-day[data-outside="true"] {
+  background: transparent;
+}
+.phone-month-day[data-outside="true"] > * {
+  opacity: 0.45;
+}
+.phone-month-number {
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.phone-month-day[aria-current="date"] .phone-month-number {
+  color: var(--background);
+  background: var(--foreground);
+}
+.phone-month-tiles {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 19px));
+  align-content: start;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 2px;
+}
+.phone-month-tile {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--muted-foreground);
+}
+.phone-month-tile[data-kind="event"] {
+  color: var(--event-ink, var(--planner-event-ink));
+  background: var(--event-color, var(--planner-event-bar));
+}
+.phone-month-tile[data-kind="task"] {
+  color: color-mix(in srgb, var(--planner-bar) 80%, var(--foreground));
+  background: color-mix(in srgb, var(--planner-bar) 24%, var(--card));
+}
+.dark .phone-month-tile[data-kind="task"] {
+  color: color-mix(in srgb, var(--planner-bar) 30%, var(--foreground));
+  background: color-mix(in srgb, var(--planner-bar) 52%, var(--card));
+}
+.phone-month-tile .task-picture {
+  width: auto;
+  height: auto;
+  color: inherit;
+  background: none;
+}
+.phone-month-tile[data-done="true"] {
+  opacity: 0.55;
+}
+.phone-month-day .planner-month-load {
+  margin: 2px 4px 1px;
+}
+.phone-month-heading {
+  /* Brings the first item into view with the heading when a day is tapped. */
+  scroll-margin-bottom: 84px;
+  align-items: center;
+}
+.phone-month-empty {
+  padding: 4px 16px 16px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.phone-month-tray {
+  padding: 16px 12px 24px;
+  border-top: 1px solid var(--border);
+}
+.phone-month-tray > * {
+  padding-inline: 4px;
+}
+.phone-month-tray > div + div,
+.phone-month-tray > p + div {
+  margin-top: 14px;
+}
+.phone-month-waiting {
+  padding: 0;
+  cursor: default;
+  touch-action: auto;
+}
+.phone-month-waiting-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 0 9px 12px;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+}
+.phone-month-waiting .task-picture {
+  width: 26px;
+  height: 26px;
+}
+.phone-month-waiting strong {
+  font-size: 14px;
+  line-height: 18px;
+}
+.phone-month-waiting small {
+  font-size: 11px;
+}
+.phone-month-plan {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  align-self: stretch;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+
+/* Stays in view while the list scrolls: what the last tap did, and a way back. */
+.phone-month-notice {
+  position: sticky;
+  bottom: 8px;
+  z-index: 2;
+}
+.phone-month-notice[data-open="true"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 4px 4px 4px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--background);
+  background: var(--foreground);
+}
+.phone-month-notice span {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.phone-month-notice button {
+  padding: 0 14px;
+  border: 0;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+}
+
 /* Month planning: the calendar with the tray of tasks that still need a day. */
 .planner-month-plan {
   display: grid;

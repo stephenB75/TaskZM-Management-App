@@ -165,5 +165,6 @@ export const STORAGE_KEY_POMODORO = 'pomodoro-timers';
 export const STORAGE_KEY_NOTIFICATION_SETTINGS = 'notificationSettings';
 export const STORAGE_KEY_TIME_FORMAT = 'time-format';
 export const STORAGE_KEY_WEEK_START = 'week-start';
+export const STORAGE_KEY_PHONE_CALENDAR_MODE = 'phone-calendar-mode';
 export const STORAGE_KEY_AI_SETTINGS = 'ai-settings';
 

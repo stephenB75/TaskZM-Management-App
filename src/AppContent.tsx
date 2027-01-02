@@ -747,6 +747,7 @@ export default function AppContent() {
                     {(showDualPane || currentView === 'dashboard') && (
                       <PlannerCalendar
                         mode={sideTabs && currentView === 'dashboard' ? 'month' : 'week'}
+                        canSwitchMode={!sideTabs}
                         besideTimeline={showDualPane}
                       />
                     )}
