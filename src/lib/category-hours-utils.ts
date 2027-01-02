@@ -79,29 +79,29 @@ export function describeCategoryHours(hoursSettings: HoursSettings): Record<'wee
 }
 
 /**
- * Whether a task starting at `start` sits inside its category hours the way the scheduler's
- * forced category mode places it: allowed day type, and start/end inside the category window
- * (or the default window when that category's hours are off).
+ * Minutes from midnight the scheduler's forced category mode allows a task on this date, or null when the category is
+ * off for that type of day. A category switched off on both weekdays and weekends gets default hours on any day.
  */
-export function fitsForcedCategoryHours(task: Task, start: Date, hoursSettings: HoursSettings): boolean {
+export function forcedCategoryWindow(task: Task, date: Date, hoursSettings: HoursSettings): { start: number; end: number } | null {
   const category = getTaskCategory(task) ?? DEFAULT_TASK_CATEGORY;
-  const weekend = isWeekend(start);
+  const weekend = isWeekend(date);
   const weekdayEnabled = !!hoursSettings.weekdayHours[category]?.enabled;
   const weekendEnabled = !!hoursSettings.weekendHours[category]?.enabled;
-  if ((weekdayEnabled || weekendEnabled) && !(weekend ? weekendEnabled : weekdayEnabled)) return false;
+  if ((weekdayEnabled || weekendEnabled) && !(weekend ? weekendEnabled : weekdayEnabled)) return null;
 
   const window = (weekend ? hoursSettings.weekendHours : hoursSettings.weekdayHours)[category];
-  let windowStart: number;
-  let windowEnd: number;
-  if (window?.enabled) {
-    windowStart = parseTimeToMinutes(window.start);
-    windowEnd = parseTimeToMinutes(window.end);
-  } else {
-    const defaultStartHour = DEFAULT_CATEGORY_HOURS[category] || DEFAULT_CATEGORY_HOURS[DEFAULT_TASK_CATEGORY];
-    windowStart = defaultStartHour * MINUTES_PER_HOUR;
-    windowEnd = Math.min(defaultStartHour + DEFAULT_CATEGORY_WORK_WINDOW_HOURS, AI_SCHEDULER_MAX_END_HOUR) * MINUTES_PER_HOUR;
-  }
-  const startMinutes = start.getHours() * MINUTES_PER_HOUR + start.getMinutes();
-  return startMinutes >= windowStart && startMinutes + (task.estimatedTime ?? 0) <= windowEnd;
+  if (window?.enabled) return { start: parseTimeToMinutes(window.start), end: parseTimeToMinutes(window.end) };
+  const defaultStartHour = DEFAULT_CATEGORY_HOURS[category] || DEFAULT_CATEGORY_HOURS[DEFAULT_TASK_CATEGORY];
+  return {
+    start: defaultStartHour * MINUTES_PER_HOUR,
+    end: Math.min(defaultStartHour + DEFAULT_CATEGORY_WORK_WINDOW_HOURS, AI_SCHEDULER_MAX_END_HOUR) * MINUTES_PER_HOUR,
+  };
 }
 
+/** Whether a task starting at `start` sits inside its category hours the way the scheduler's forced category mode places it. */
+export function fitsForcedCategoryHours(task: Task, start: Date, hoursSettings: HoursSettings): boolean {
+  const window = forcedCategoryWindow(task, start, hoursSettings);
+  if (!window) return false;
+  const startMinutes = start.getHours() * MINUTES_PER_HOUR + start.getMinutes();
+  return startMinutes >= window.start && startMinutes + (task.estimatedTime ?? 0) <= window.end;
+}

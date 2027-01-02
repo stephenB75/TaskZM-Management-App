@@ -18,7 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./ui/alert-dialog";
-import { Button } from "./ui/button";
+import { Button, buttonVariants } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { RichTextEditor } from "./RichTextEditor";
@@ -84,6 +84,7 @@ import { findNextAvailableSlot, formatTime, filterCalendarEventsForDayFromByDate
 import { getCategoryHoursForTask } from "../lib/category-hours-utils";
 import { AI_DAILY_HOUR_OPTIONS } from "../lib/ai-config";
 import { useAIScheduler } from "../hooks/useAIScheduler";
+import { eventAt, taskAt } from "../lib/schedule-guard";
 import { hasReachedLimit, incrementAIUsage } from "../lib/ai-scheduler-usage";
 import { plannerScheduleWindow } from "../lib/planner-chat";
 import { checkDailyLimit, getDailyHoursWarningLevel, getTaskMinutes } from "../lib/daily-hours-utils";
@@ -780,7 +781,11 @@ export function TaskDialog({
   const [pendingTaskData, setPendingTaskData] = useState<{
     taskData: Partial<Task>;
     requestedTime: Date;
-    alternativeTime: Date;
+    /** Null when the rest of the day is full. */
+    alternativeTime: Date | null;
+    /** What is already at the requested time. */
+    event?: string;
+    task?: string;
   } | null>(null);
   const [dependencies, setDependencies] = useState<string[]>(
     [],
@@ -1297,8 +1302,9 @@ export function TaskDialog({
     priority,
   ]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /** `chosenTime` is the user's answer when the time they entered was taken: it is saved as is. */
+  const handleSubmit = async (e?: React.FormEvent, chosenTime?: Date) => {
+    e?.preventDefault();
 
     if (!title.trim()) {
       toast.error(TASK_DIALOG_UI_TEXT.taskNameRequired);
@@ -1381,31 +1387,6 @@ export function TaskDialog({
           dateWithTime.setHours(defaultScheduledHour, defaultScheduledMin, 0, 0);
           const slot = findNextAvailableSlot(task?.id ?? null, dateWithTime, durationForSlot, tasks ?? [], buildManualSchedulingSlotOptions({ calendarEvents: defaultSlotCalendarEvents }));
           dateWithTime.setTime(slot.getTime());
-        }
-
-        // When editing an existing task, if the user did not change the scheduled date/time, preserve it
-        // so the task is not moved to a new slot (e.g. due to calendar events being treated as conflicts).
-        // Only run conflict resolution for new tasks or when the user explicitly changed the date or time.
-        const isEditingWithoutTimeChange = Boolean(
-          task?.id &&
-          task?.scheduledDate &&
-          (() => {
-            const existing = new Date(task.scheduledDate);
-            if (isNaN(existing.getTime())) return false;
-            return (
-              dateWithTime.getFullYear() === existing.getFullYear() &&
-              dateWithTime.getMonth() === existing.getMonth() &&
-              dateWithTime.getDate() === existing.getDate() &&
-              dateWithTime.getHours() === existing.getHours() &&
-              dateWithTime.getMinutes() === existing.getMinutes()
-            );
-          })()
-        );
-
-        if (!isEditingWithoutTimeChange) {
-          // Resolve to next available slot so we never save a time that conflicts with another task or calendar event
-          const conflictFreeSlot = findNextAvailableSlot(task?.id ?? null, dateWithTime, durationForSlot, tasks ?? [], buildManualSchedulingSlotOptions({ calendarEvents: defaultSlotCalendarEvents }));
-          dateWithTime.setTime(conflictFreeSlot.getTime());
         }
 
         // Final validation before converting to ISO
@@ -1796,6 +1777,11 @@ export function TaskDialog({
       }
     }
 
+    if (chosenTime) {
+      finalScheduledDate = chosenTime.toISOString();
+      taskData.scheduledDate = finalScheduledDate;
+    }
+
     // Check if user is actually changing the scheduled time
     // If editing an existing task, compare with original scheduled time
     // Declare outside the if block to ensure it's accessible
@@ -1837,7 +1823,7 @@ export function TaskDialog({
       
       // If scheduling for today and time is in the past, only suggest alternative if time has changed
       let finalScheduledTime = scheduledDateTime;
-      if (isToday && scheduledDateTime.getTime() < now.getTime() && timeHasChanged) {
+      if (isToday && scheduledDateTime.getTime() < now.getTime() && timeHasChanged && !chosenTime) {
         const alternativeTime = findNextAvailableSlot(
           taskId,
           now,
@@ -1874,35 +1860,44 @@ export function TaskDialog({
       }
       
       // Only check for conflicts if time has changed (tasks and calendar events must not share the same timeslot)
-      if (timeHasChanged) {
+      if (timeHasChanged && !chosenTime) {
         const calendarEventsForSlot = calendarEventsForDate(scheduledDateTime);
+        const clash = {
+          event: eventAt(scheduledDateTime, taskDuration, calendarEventsForSlot)?.title,
+          task: taskAt(scheduledDateTime, taskDuration, tasks, taskId)?.title,
+        };
+        // A free time is kept as entered. A taken one gets the next free time, and the user picks.
+        const isTaken = Boolean(clash.event || clash.task);
         const alternativeTime = findNextAvailableSlot(
           taskId,
           scheduledDateTime,
           taskDuration,
-          tasks,
+          isTaken ? tasks : [],
           buildManualSchedulingSlotOptions({
             ensureAfterCurrentTime: isToday,
             categoryHours: categoryHours,
-            calendarEvents: calendarEventsForSlot,
+            calendarEvents: isTaken ? calendarEventsForSlot : [],
           })
         );
 
         if (alternativeTime.getTime() !== scheduledDateTime.getTime()) {
           // findNextAvailableSlot returns next-day 00:00 (12 AM) when no slot found; detect by calendar day
           const hasSlotOnSelectedDay = getDateString(alternativeTime) === getDateString(scheduledDateTime) && alternativeTime.getHours() < HOURS_PER_DAY;
-          if (hasSlotOnSelectedDay) {
+          if (hasSlotOnSelectedDay || (clash.task && !clash.event)) {
             setPendingTaskData({
               taskData,
               requestedTime: scheduledDateTime,
-              alternativeTime,
+              alternativeTime: hasSlotOnSelectedDay ? alternativeTime : null,
+              ...clash,
             });
             setConflictDialogOpen(true);
             return;
           }
           const reason = isToday && scheduledDateTime.getTime() < now.getTime()
             ? 'Selected time is in the past. Please choose a time after the current time.'
-            : 'Time slot is already taken by another task or a calendar event. No other slot on this day—try another day or free up time.';
+            : isTaken
+              ? 'Time slot is already taken by another task or a calendar event. No other slot on this day—try another day or free up time.'
+              : "That time is outside this task's category hours. Pick a time inside them, or change the hours in Settings.";
           toast.error('Time slot unavailable', {
             description: reason,
           });
@@ -2192,10 +2187,15 @@ export function TaskDialog({
           const dateStr = getDateString(date);
           const requestedTime = new Date(date.getFullYear(), date.getMonth(), date.getDate());
           requestedTime.setHours(startDate.getHours(), startDate.getMinutes(), startDate.getSeconds(), startDate.getMilliseconds());
-          const slot = findNextAvailableSlot(null, requestedTime, durationForSlot, allTasksForSlots, buildManualSchedulingSlotOptions({
-            calendarEvents: calendarEventsForDate(date),
-          }));
-          const scheduledAt = new Date(slot.getTime());
+          const dayEvents = calendarEventsForDate(date);
+          // Keeping a time that overlaps a task goes for the whole series; calendar events are still avoided.
+          const isTaken = eventAt(requestedTime, durationForSlot, dayEvents)
+            || (!chosenTime && taskAt(requestedTime, durationForSlot, allTasksForSlots));
+          const slot = isTaken
+            ? findNextAvailableSlot(null, requestedTime, durationForSlot, allTasksForSlots, buildManualSchedulingSlotOptions({ calendarEvents: dayEvents }))
+            : requestedTime;
+          // "No slot" comes back as midnight of the next day; an occurrence has to stay on its own day.
+          const scheduledAt = getDateString(slot) === dateStr ? slot : requestedTime;
           return {
             id: `${baseId}${RECURRENCE_SERIES_OCCURRENCE_SEPARATOR}${dateStr}`,
             title: taskData.title || 'Untitled Task',
@@ -2278,25 +2278,10 @@ export function TaskDialog({
     }
   };
 
-  const handleConflictConfirm = async () => {
-    if (pendingTaskData) {
-      // Update scheduled date to alternative time
-      const updatedTaskData = {
-        ...pendingTaskData.taskData,
-        scheduledDate: pendingTaskData.alternativeTime.toISOString(),
-      };
-      
-      if (task) {
-        await updateTask(task.id, updatedTaskData);
-      } else {
-        await addTask(updatedTaskData);
-      }
-      
-      toast.success(`Task scheduled for ${formatTime(pendingTaskData.alternativeTime)}`);
-    }
+  const savePendingTaskAt = async (time: Date) => {
     setConflictDialogOpen(false);
     setPendingTaskData(null);
-    onClose();
+    await handleSubmit(undefined, time);
   };
 
   const handleConflictCancel = () => {
@@ -4203,7 +4188,8 @@ export function TaskDialog({
             <AlertDialogDescription>
               {pendingTaskData && TASK_DIALOG_UI_TEXT.conflictResolution.description(
                 formatTime(pendingTaskData.requestedTime),
-                formatTime(pendingTaskData.alternativeTime)
+                pendingTaskData.alternativeTime && formatTime(pendingTaskData.alternativeTime),
+                pendingTaskData,
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -4211,9 +4197,16 @@ export function TaskDialog({
             <AlertDialogCancel onClick={handleConflictCancel}>
               {TASK_DIALOG_UI_TEXT.cancel}
             </AlertDialogCancel>
-            <AlertDialogAction onClick={handleConflictConfirm}>
-              {pendingTaskData && TASK_DIALOG_UI_TEXT.conflictResolution.useAlternative(formatTime(pendingTaskData.alternativeTime))}
-            </AlertDialogAction>
+            {pendingTaskData?.task && !pendingTaskData.event && (
+              <AlertDialogAction className={buttonVariants({ variant: 'outline' })} onClick={() => savePendingTaskAt(pendingTaskData.requestedTime)}>
+                {TASK_DIALOG_UI_TEXT.conflictResolution.keepRequested(formatTime(pendingTaskData.requestedTime))}
+              </AlertDialogAction>
+            )}
+            {pendingTaskData?.alternativeTime && (
+              <AlertDialogAction onClick={() => savePendingTaskAt(pendingTaskData.alternativeTime as Date)}>
+                {TASK_DIALOG_UI_TEXT.conflictResolution.useAlternative(formatTime(pendingTaskData.alternativeTime))}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

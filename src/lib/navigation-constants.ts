@@ -431,6 +431,7 @@ export const PLANNER_UI_TEXT = {
     alreadyDone: (title: string) => `"${title}" is already done.`,
     moved: (title: string, when: string) => `Moved "${title}" to ${when}.`,
     overlaps: (title: string) => `Heads up: that overlaps "${title}".`,
+    movedOffEvent: (title: string) => `"${title}" is on your calendar then, so I used the next free time.`,
     noSlotThatDay: (title: string, day: string) =>
       `There's no open time for "${title}" on ${day} within your hours. Give me a time, like "${day} 4pm".`,
     summary: (parts: { today: number; next: string | null; inbox: number; weekHours: number }) =>

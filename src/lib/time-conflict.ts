@@ -1,9 +1,10 @@
 import type { Task } from '../types';
 import { isDateInRecurrence } from './recurrence';
+import { CALENDAR_TASK_COPY_UID_PREFIX } from './calendar-integration-constants';
 import { parseCalendarEventTime, getDateString, parseTaskScheduledDate } from './utils';
 import { TASK_CALCULATION_CONSTANTS } from './task-calculation-constants';
 import { getTaskMinutes, getTaskSchedulingMinutes } from './daily-hours-utils';
-import { DEFAULT_WEEKDAY_WORK_START, MILLISECONDS_PER_MINUTE, MILLISECONDS_PER_HOUR, MINUTES_PER_HOUR, HOURS_PER_DAY } from './business-constants';
+import { MILLISECONDS_PER_MINUTE, MILLISECONDS_PER_DAY, MINUTES_PER_HOUR, HOURS_PER_DAY } from './business-constants';
 import {
   TIME_ROUNDING_INTERVAL_MINUTES,
   MIN_TASK_DURATION_MINUTES,
@@ -343,16 +344,16 @@ export function resolveSchedulingSlot(
 }
 
 /** Calendar event shape for findNextAvailableSlot conflict checks. */
-export type ConflictCalendarEvent = { start: Date | string; end: Date | string; title: string };
+export type ConflictCalendarEvent = { start: Date | string; end: Date | string; title: string; recurrenceBaseId?: string };
 
 /** Normalized calendar block for conflict checks (ms timestamps). */
 export type CalendarConflictBlock = { start: number; end: number; title: string };
 
 /** Map API calendar events to conflict-check format. */
 export function toConflictCalendarEvents(
-  events: Array<{ start: Date | string; end: Date | string; title: string }>,
+  events: ConflictCalendarEvent[],
 ): ConflictCalendarEvent[] {
-  return events.map((event) => ({ start: event.start, end: event.end, title: event.title }));
+  return events.map(({ start, end, title, recurrenceBaseId }) => ({ start, end, title, recurrenceBaseId }));
 }
 
 /** Parse a calendar event timestamp (ISO string or Date) to epoch ms. */
@@ -435,52 +436,56 @@ export function dayHasScheduleOverlaps(
   return false;
 }
 
-/** Build normalized calendar conflict blocks for one local day. */
+/** True for events without a time of day (holidays, birthdays, trips): they don't take up time a task could use. */
+function isAllDayEvent(event: ConflictCalendarEvent, start: Date, end: Date): boolean {
+  if (typeof event.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(event.start.trim())) return true;
+  if (!(end > start)) return false;
+  const atLocalMidnight = (date: Date) => date.getHours() === 0 && date.getMinutes() === 0;
+  // The synced copy stores a date without a time as midnight UTC.
+  const atUtcMidnight = (date: Date) => date.getTime() % MILLISECONDS_PER_DAY === 0;
+  return (atLocalMidnight(start) && atLocalMidnight(end)) || (atUtcMidnight(start) && atUtcMidnight(end));
+}
+
+/** A task's own copy in the user's calendar. The task itself already holds that time. */
+const isCopyOfTask = (event: ConflictCalendarEvent) => Boolean(event.recurrenceBaseId?.includes(CALENDAR_TASK_COPY_UID_PREFIX));
+
+/**
+ * Times calendar events take up on one local day. An event that started the day before, or runs past midnight,
+ * counts for the part that falls on this day.
+ */
 export function buildCalendarConflictBlocksForDay(
   events: ConflictCalendarEvent[],
   targetDate: Date,
 ): CalendarConflictBlock[] {
-  const targetDay = new Date(targetDate);
-  targetDay.setHours(0, 0, 0, 0);
-  const targetTime = targetDay.getTime();
+  const dayStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
+  const dayEnd = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate() + 1);
   const blocks: CalendarConflictBlock[] = [];
   for (const event of events) {
     const startMs = calendarEventToTimestamp(event.start);
-    if (Number.isNaN(startMs)) continue;
-    const eventDay = new Date(startMs);
-    eventDay.setHours(0, 0, 0, 0);
-    if (eventDay.getTime() !== targetTime) continue;
+    if (Number.isNaN(startMs) || isCopyOfTask(event)) continue;
     const endMs = calendarEventToTimestamp(event.end);
+    if (isAllDayEvent(event, new Date(startMs), new Date(endMs))) continue;
+    const blockEndMs = getCalendarEventBlockEndMs(startMs, endMs);
+    if (startMs >= dayEnd.getTime() || blockEndMs <= dayStart.getTime()) continue;
     blocks.push({
-      start: startMs,
-      end: getCalendarEventBlockEndMs(startMs, endMs),
+      start: Math.max(startMs, dayStart.getTime()),
+      end: Math.min(blockEndMs, dayEnd.getTime()),
       title: event.title,
     });
   }
   return blocks;
 }
 
-/** Events occurring on a specific local calendar day. */
+/** Events that take up time on a specific local calendar day. */
 export function filterCalendarEventsForDay(
-  events: Array<{ start: Date | string; end: Date | string; title: string }>,
+  events: ConflictCalendarEvent[],
   targetDate: Date,
 ): ConflictCalendarEvent[] {
-  const targetDay = new Date(targetDate);
-  targetDay.setHours(0, 0, 0, 0);
-  const targetTime = targetDay.getTime();
-  return events
-    .filter((event) => {
-      const eventStart = calendarEventToTimestamp(event.start);
-      if (Number.isNaN(eventStart)) return false;
-      const eventDay = new Date(eventStart);
-      eventDay.setHours(0, 0, 0, 0);
-      return eventDay.getTime() === targetTime;
-    })
-    .map((event) => ({ start: event.start, end: event.end, title: event.title }));
+  return toConflictCalendarEvents(events.filter((event) => buildCalendarConflictBlocksForDay([event], targetDate).length > 0));
 }
 
 /** Lookup events for one day from a pre-grouped events-by-date map. */
-export function filterCalendarEventsForDayFromByDate<T extends { start: string; end: string; title: string }>(
+export function filterCalendarEventsForDayFromByDate<T extends { start: string; end: string; title: string; recurrenceBaseId?: string }>(
   eventsByDate: Record<string, T[]>,
   targetDate: Date,
 ): ConflictCalendarEvent[] {
@@ -921,227 +926,6 @@ export function findNextAvailableSlot(
   // If no slot found, return a time that indicates failure (24:00 or later)
   // This allows the caller to detect that no slot was found
   return buildNoSlotOnDayTime(requestedTime);
-}
-
-/**
- * Reorganize all tasks on a timeline to ensure chronological order and no overlaps
- * This function reorganizes all tasks for a given date to ensure they're in order
- * @param date - The date to reorganize tasks for
- * @param allTasks - All tasks to check against
- * @param options - Optional settings for time validation
- * @returns Array of tasks that need to be moved with their new times
- */
-export function reorganizeAllTasksForDate(
-  date: Date,
-  allTasks: Task[],
-  options?: FindSlotOptions
-): Array<{ taskId: string; newTime: Date }> {
-  const targetDate = new Date(date);
-  targetDate.setHours(0, 0, 0, 0);
-
-  // Get all tasks scheduled for the target date (excluding done tasks)
-  const dateTasks = allTasks.filter((task) => {
-    if (task.status === 'done') return false;
-    return isDateInRecurrence(task, targetDate);
-  });
-
-  // Sort tasks by scheduled time in chronological order (earliest first)
-  // IMPORTANT: Ensure we properly parse scheduledDate (could be ISO string or Date object)
-  // CRITICAL: Use at least MIN_TASK_DURATION_MINUTES so we never treat a scheduled block as zero-length
-  const sortedTasks = dateTasks
-    .filter((task) => task.scheduledDate)
-    .map((task) => {
-      // Parse scheduledDate - handle both ISO strings and Date objects
-      const scheduledDate = parseTaskScheduledDate(task.scheduledDate);
-      
-      // Validate date is not invalid
-      if (isNaN(scheduledDate.getTime())) {
-        return null;
-      }
-      
-      const start = scheduledDate.getTime();
-      const duration = getTaskSchedulingMinutes(task, { useCachedAIAnalysis: true }) * MILLISECONDS_PER_MINUTE;
-      const end = start + duration;
-      
-      return { task, start, end };
-    })
-    .filter((item): item is { task: Task; start: number; end: number } => item !== null) // Remove null entries from invalid dates
-    .sort((a, b) => {
-      // Ensure chronological order: earliest time first (ascending)
-      // If start times are equal, sort by end time to maintain consistent ordering
-      if (a.start !== b.start) {
-        return a.start - b.start;
-      }
-      return a.end - b.end;
-    });
-
-  const reorganizations: Array<{ taskId: string; newTime: Date }> = [];
-  let lastScheduledEnd = 0;
-  const prepBufferMs = getSchedulingPrepBufferMs(options);
-
-  // Determine the earliest start time
-  const now = new Date();
-  const isToday = targetDate.getTime() === new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  
-  if (options?.ensureAfterCurrentTime && isToday) {
-    // Start from current time (rounded up to next 15-minute slot)
-    const currentMinutes = now.getMinutes();
-    const roundedMinutes = Math.ceil(currentMinutes / TIME_ROUNDING_INTERVAL_MINUTES) * TIME_ROUNDING_INTERVAL_MINUTES;
-    const earliestTime = new Date(now);
-    if (roundedMinutes >= MINUTES_PER_HOUR) {
-      earliestTime.setHours(earliestTime.getHours() + 1);
-      earliestTime.setMinutes(0);
-    } else {
-      earliestTime.setMinutes(roundedMinutes);
-    }
-    earliestTime.setSeconds(0);
-    earliestTime.setMilliseconds(0);
-    lastScheduledEnd = earliestTime.getTime();
-  } else if (options?.categoryHours) {
-    // Start from category start time
-    const { start } = options.categoryHours;
-    const categoryStart = new Date(targetDate);
-    categoryStart.setHours(Math.floor(start / MINUTES_PER_HOUR), start % MINUTES_PER_HOUR, 0, 0);
-    lastScheduledEnd = categoryStart.getTime();
-  } else if (options?.onlyFixOverlaps) {
-    // Only resolve overlaps; do not move tasks that are merely "before work start" or "before now"
-    lastScheduledEnd = 0;
-  } else {
-    // Start from default work start time
-    const defaultStart = new Date(targetDate);
-    const [workStartHour] = DEFAULT_WEEKDAY_WORK_START.split(':').map(Number);
-    defaultStart.setHours(workStartHour, 0, 0, 0);
-    lastScheduledEnd = defaultStart.getTime();
-  }
-
-  // Reorganize: move a task if it violates prep buffer vs prior tasks or calendar events.
-  let nextAllowedStartMs = lastScheduledEnd;
-  const calendarBlocks = buildCalendarConflictBlocksForDay(
-    options?.calendarEvents ?? [],
-    targetDate,
-  );
-  let workingTasks = [...allTasks];
-
-  for (const taskInfo of sortedTasks) {
-    const task = taskInfo.task;
-    const taskDurationMinutes = getTaskSchedulingMinutes(task, { useCachedAIAnalysis: true });
-    const taskDuration = taskDurationMinutes * MILLISECONDS_PER_MINUTE;
-
-    nextAllowedStartMs = advancePastCalendarPrepWindows(
-      nextAllowedStartMs,
-      calendarBlocks,
-      prepBufferMs,
-    );
-
-    const conflictsPriorTask = taskInfo.start < nextAllowedStartMs;
-    const conflictsCalendar = taskConflictsCalendarWithPrep(
-      taskInfo.start,
-      taskInfo.end,
-      calendarBlocks,
-      prepBufferMs,
-    );
-
-    const needsMove = conflictsPriorTask || conflictsCalendar;
-
-    if (needsMove) {
-      const candidateTime = roundTimeUpToSchedulingSlot(new Date(nextAllowedStartMs));
-
-      const newTime = resolveSchedulingSlot(
-        task.id,
-        candidateTime,
-        taskDurationMinutes,
-        workingTasks,
-        options,
-      );
-
-      if (newTime.getHours() < HOURS_PER_DAY) {
-        reorganizations.push({
-          taskId: task.id,
-          newTime,
-        });
-
-        workingTasks = applyTaskTimeToList(workingTasks, task.id, newTime);
-        lastScheduledEnd = newTime.getTime() + taskDuration;
-        nextAllowedStartMs = expandTaskBlockEndForSchedulingPrep(lastScheduledEnd, prepBufferMs);
-      } else {
-        // No open slot today — push after the conflicting calendar block if possible.
-        const forced = findSlotAfterObstacles(
-          targetDate,
-          new Date(taskInfo.start),
-          taskDurationMinutes,
-          buildSchedulingObstaclesForDay(targetDate, sortedTasks, calendarBlocks, prepBufferMs, task.id),
-          options,
-        );
-        if (forced && forced.getHours() < HOURS_PER_DAY) {
-          reorganizations.push({ taskId: task.id, newTime: forced });
-          workingTasks = applyTaskTimeToList(workingTasks, task.id, forced);
-          lastScheduledEnd = forced.getTime() + taskDuration;
-          nextAllowedStartMs = expandTaskBlockEndForSchedulingPrep(lastScheduledEnd, prepBufferMs);
-        } else {
-          lastScheduledEnd = Math.max(lastScheduledEnd, taskInfo.end);
-          nextAllowedStartMs = expandTaskBlockEndForSchedulingPrep(lastScheduledEnd, prepBufferMs);
-        }
-      }
-    } else {
-      lastScheduledEnd = Math.max(lastScheduledEnd, taskInfo.end);
-      nextAllowedStartMs = expandTaskBlockEndForSchedulingPrep(lastScheduledEnd, prepBufferMs);
-    }
-  }
-
-  return reorganizations;
-}
-
-function taskConflictsCalendarWithPrep(
-  startMs: number,
-  endMs: number,
-  calendarBlocks: CalendarConflictBlock[],
-  prepBufferMs: number,
-): boolean {
-  for (const block of calendarBlocks) {
-    const expanded = expandCalendarBlockForSchedulingPrep(block.start, block.end, prepBufferMs);
-    if (scheduleBlocksConflict(startMs, endMs, expanded.start, expanded.end)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function applyTaskTimeToList(allTasks: Task[], taskId: string, newTime: Date): Task[] {
-  return allTasks.map((task) =>
-    task.id === taskId ? { ...task, scheduledDate: newTime.toISOString() } : task,
-  );
-}
-
-/**
- * Iteratively reorganize a day until prep-buffer rules are satisfied or no moves remain.
- */
-export function enforcePrepBufferUntilStable(
-  date: Date,
-  allTasks: Task[],
-  options?: FindSlotOptions,
-  maxPasses: number = 5,
-): Array<{ taskId: string; newTime: Date }> {
-  const prepBufferMs = getSchedulingPrepBufferMs(options);
-  if (prepBufferMs <= 0) {
-    return reorganizeAllTasksForDate(date, allTasks, options);
-  }
-
-  const allMoves: Array<{ taskId: string; newTime: Date }> = [];
-  let workingTasks = [...allTasks];
-
-  for (let pass = 0; pass < maxPasses; pass++) {
-    const passMoves = reorganizeAllTasksForDate(date, workingTasks, options);
-    if (passMoves.length === 0) {
-      break;
-    }
-
-    for (const move of passMoves) {
-      allMoves.push(move);
-      workingTasks = applyTaskTimeToList(workingTasks, move.taskId, move.newTime);
-    }
-  }
-
-  return allMoves;
 }
 
 /**

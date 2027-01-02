@@ -5,15 +5,15 @@ import { useCalendar } from '../contexts/CalendarContext';
 import { useAuth } from '../contexts/AuthContext';
 import { isTaskBlocked, calculateDependencyDepth, getDateString, parseTaskScheduledDate } from '../lib/utils';
 import { KANBAN_TIME } from '../lib/kanban-constants';
-import { findNextAvailableSlot, filterCalendarEventsForDay, buildCalendarConflictBlocksForDay, scheduleBlocksConflict, buildAISchedulerSlotOptions, expandTaskBlockEndForSchedulingPrep, expandCalendarBlockForSchedulingPrep, aiSchedulingTaskBlockConflicts, enforcePrepBufferUntilStable, type ConflictCalendarEvent } from '../lib/time-conflict';
-import { applyRecurrenceTimeCorrections } from '../lib/calendar-recurrence-utils';
+import { findNextAvailableSlot, filterCalendarEventsForDay, buildCalendarConflictBlocksForDay, scheduleBlocksConflict, buildAISchedulerSlotOptions, expandTaskBlockEndForSchedulingPrep, expandCalendarBlockForSchedulingPrep, aiSchedulingTaskBlockConflicts, toConflictCalendarEvents, type ConflictCalendarEvent } from '../lib/time-conflict';
+import { DEFAULT_TASK_WINDOW, settlePlan } from '../lib/schedule-guard';
+import { loadCalendarEvents } from './useCalendarEvents';
 import { getCategoryHoursForTask, parseTimeToMinutes } from '../lib/category-hours-utils';
 import { getTaskHours, getTaskMinutes } from '../lib/daily-hours-utils';
 import { keepStepOrder } from '../lib/mini-project';
 import { logger } from '../lib/logger';
-import { TIMING_CONSTANTS, getBrowserTimezone } from '../lib/timing-constants';
+import { TIMING_CONSTANTS } from '../lib/timing-constants';
 import { isDateInRecurrence } from '../lib/recurrence';
-import { CALENDAR_API_BASE } from '../lib/calendar-api-base';
 import { resolveCalendarProvidersForFetch } from '../lib/calendar-status';
 import {
   MIN_HOURS_PER_DAY,
@@ -93,64 +93,16 @@ export function useAIScheduler() {
   const { accessToken, user } = useAuth();
   const [isScheduling, setIsScheduling] = useState(false);
   
-  // Fetch calendar events for a date range
+  /** The events the calendar views show, so the scheduler never books over one the user can see. */
   const fetchCalendarEvents = async (startDate: Date, endDate: Date): Promise<ConflictCalendarEvent[]> => {
     if (!accessToken) return [];
-    
-    const events: ConflictCalendarEvent[] = [];
-    
-    // Fetch events from all connected calendar providers
-    const providers = resolveCalendarProvidersForFetch(calendarStatus, user?.id);
-    
-    for (const provider of providers) {
-      try {
-        const params = new URLSearchParams({
-          startDate: startDate.toISOString(),
-          endDate: endDate.toISOString(),
-          userTimezone: getBrowserTimezone(),
-        });
-        const response = await fetch(
-          `${CALENDAR_API_BASE}/calendar/events/${provider}?${params.toString()}`,
-          {
-            headers: {
-              'Authorization': `Bearer ${accessToken}`,
-            },
-          }
-        );
-        
-        if (response.ok) {
-          const data = await response.json();
-          if (data.events && Array.isArray(data.events)) {
-            for (const event of data.events) {
-              if (!event?.start || !event?.end) continue;
-              events.push({
-                start: String(event.start),
-                end: String(event.end),
-                title: event.title || 'Calendar Event',
-              });
-            }
-          }
-        }
-      } catch (error) {
-        logger.warn(`Failed to fetch ${provider} calendar events:`, error);
-      }
+    try {
+      const providers = resolveCalendarProvidersForFetch(calendarStatus, user?.id);
+      return toConflictCalendarEvents(await loadCalendarEvents(startDate, endDate, providers, accessToken));
+    } catch (error) {
+      logger.warn('Failed to fetch calendar events for scheduling:', error);
+      return [];
     }
-    
-    const correctedEvents = await applyRecurrenceTimeCorrections(
-      events.map((event) => ({
-        id: event.title,
-        title: event.title,
-        start: typeof event.start === 'string' ? event.start : event.start.toISOString(),
-        end: typeof event.end === 'string' ? event.end : event.end.toISOString(),
-        provider: 'google' as const,
-      })),
-      getBrowserTimezone(),
-    );
-    return correctedEvents.map((event) => ({
-      start: event.start,
-      end: event.end,
-      title: event.title,
-    }));
   };
 
   const getUnscheduledTasks = () => {
@@ -3840,57 +3792,27 @@ export function useAIScheduler() {
       }
     });
 
-    // Final pass: enforce prep buffer across plan items, existing daily tasks, and calendar events.
-    const planByDate = new Map<string, typeof plan>();
-    for (const item of plan) {
-      if (!item.scheduledDate) continue;
-      const dateKey = getDateKey(item.scheduledDate);
-      const list = planByDate.get(dateKey) || [];
-      list.push(item);
-      planByDate.set(dateKey, list);
-    }
-    for (const [dateKey, dayItems] of planByDate) {
-      if (dayItems.length === 0) continue;
-      const targetDate = parseTaskScheduledDate(dayItems[0].scheduledDate);
-      targetDate.setHours(0, 0, 0, 0);
-      const existingForDay = dailyTasks.get(dateKey) || [];
-      const planTaskIds = new Set(dayItems.map((item) => item.task.id));
-      const mergedTasks: Task[] = [
-        ...existingForDay.filter((t) => !planTaskIds.has(t.id)),
-        ...dayItems.map((item) => ({
-          ...item.task,
-          scheduledDate: item.scheduledDate instanceof Date
-            ? item.scheduledDate.toISOString()
-            : item.scheduledDate,
-        })),
-      ];
-      const dayCalendarEventsForOverlap = calendarEventsForDay(targetDate);
-      const moves = enforcePrepBufferUntilStable(
-        targetDate,
-        mergedTasks,
-        buildAISchedulerSlotOptions({
-          calendarEvents: dayCalendarEventsForOverlap,
-          ensureAfterCurrentTime: false,
-          onlyFixOverlaps: true,
-        }),
-      );
-      for (const move of moves) {
-        const planItem = dayItems.find((item) => item.task.id === move.taskId);
-        if (planItem) {
-          planItem.scheduledDate = move.newTime;
-          planItem.task = { ...planItem.task, scheduledDate: move.newTime.toISOString() };
-          if (import.meta.env.DEV) {
-            logger.debug('Plan prep buffer enforced in final pass', {
-              taskId: planItem.task.id,
-              taskTitle: planItem.task.title,
-              newTime: move.newTime.toLocaleTimeString(),
-            });
-          }
-        }
-      }
+    // The passes above can still land on something after their last adjustment, so this has the last word.
+    const { placed, unplaced } = settlePlan(plan, {
+      others: [...tasks, ...(options?.heldTasks ?? [])].filter((task) => !tasksBeingRescheduled.has(task.id)),
+      events: calendarEvents,
+      rangeStart: startDate,
+      rangeEnd: endDate,
+      now: new Date(),
+      windowFor: (task, day) => {
+        const forced = options?.forceCategoryHours ?? false;
+        if (!isDayAllowedForCategory(task, day, forced)) return null;
+        return getEnforcedCategoryWindow(task, day, forced) ?? DEFAULT_TASK_WINDOW;
+      },
+      maxMinutesPerDay: maxHoursPerDay * MINUTES_PER_HOUR,
+    });
+    for (const { task } of unplaced) {
+      const original = unscheduledTasks.find((item) => item.id === task.id) ?? task;
+      exceedsLimit.push(original);
+      unscheduled.push({ task: original, reason: 'noCategorySlot' });
     }
 
-    return { scheduled: keepStepOrder(plan), exceedsLimit, daysExceedingLimit, unscheduled };
+    return { scheduled: keepStepOrder(placed), exceedsLimit, daysExceedingLimit, unscheduled };
   };
 
   const applySchedulePlan = async (plan: SchedulePlan[], manageState: boolean = true): Promise<void> => {
@@ -4085,56 +4007,6 @@ export function useAIScheduler() {
     }
   };
 
-  /** Reorganize affected days so rescheduled tasks honor the AI prep buffer vs tasks and calendar events. */
-  const enforcePrepBufferOnScheduledDays = async (
-    scheduledPlans: SchedulePlan[],
-    calendarEvents: ConflictCalendarEvent[],
-  ): Promise<void> => {
-    if (scheduledPlans.length === 0) return;
-
-    const scheduledById = new Map<string, Date>(
-      scheduledPlans.map(({ task, scheduledDate }) => [task.id, scheduledDate]),
-    );
-    const dayDates = new Map<string, Date>();
-    for (const { scheduledDate } of scheduledPlans) {
-      dayDates.set(getDateKey(scheduledDate), parseTaskScheduledDate(scheduledDate));
-    }
-
-    for (const [, date] of dayDates) {
-      const normalizedDate = new Date(date);
-      normalizedDate.setHours(0, 0, 0, 0);
-      const dayCalendarEvents = filterCalendarEventsForDay(calendarEvents, normalizedDate);
-      const dayTasks = tasks
-        .filter((t) => t.status !== 'done' && isDateInRecurrence(t, normalizedDate))
-        .filter((t) => scheduledById.has(t.id) || t.scheduledDate)
-        .map((t) => {
-          const override = scheduledById.get(t.id);
-          return override
-            ? { ...t, scheduledDate: override.toISOString() }
-            : t;
-        });
-
-      let workingDayTasks = [...dayTasks];
-      const moves = enforcePrepBufferUntilStable(
-        normalizedDate,
-        workingDayTasks,
-        buildAISchedulerSlotOptions({
-          calendarEvents: dayCalendarEvents,
-          ensureAfterCurrentTime: false,
-          onlyFixOverlaps: true,
-        }),
-      );
-
-      for (const move of moves) {
-        await updateTask(move.taskId, { scheduledDate: move.newTime.toISOString() });
-        scheduledById.set(move.taskId, move.newTime);
-        workingDayTasks = workingDayTasks.map((t) =>
-          t.id === move.taskId ? { ...t, scheduledDate: move.newTime.toISOString() } : t,
-        );
-      }
-    }
-  };
-
   // Reschedule tasks for a specific day
   const rescheduleDay = async (date: Date): Promise<ScheduleResult> => {
     setIsScheduling(true);
@@ -4177,7 +4049,6 @@ export function useAIScheduler() {
       
       // Generate new schedule for these specific tasks within the selected day
       // Shuffle tasks and enforce minimum hours for rescheduling
-      const calendarEvents = await fetchCalendarEvents(scheduleStartDate, scheduleEndDate);
       const result = await generateSchedulePlan(
         tasksForReschedule,
         { startDate: scheduleStartDate, endDate: scheduleEndDate },
@@ -4188,7 +4059,6 @@ export function useAIScheduler() {
         for (const { task, scheduledDate } of result.scheduled) {
           await updateTask(task.id, { scheduledDate: scheduledDate.toISOString() });
         }
-        await enforcePrepBufferOnScheduledDays(result.scheduled, calendarEvents);
       }
       return result;
     } catch (error) {
@@ -4265,7 +4135,6 @@ export function useAIScheduler() {
       
       // Generate new schedule for these specific tasks within the selected date range
       // Shuffle tasks and enforce minimum hours for rescheduling
-      const calendarEvents = await fetchCalendarEvents(scheduleStartDate, scheduleEndDate);
       const result = await generateSchedulePlan(
         tasksForReschedule,
         { startDate: scheduleStartDate, endDate: scheduleEndDate },
@@ -4276,7 +4145,6 @@ export function useAIScheduler() {
         for (const { task, scheduledDate } of result.scheduled) {
           await updateTask(task.id, { scheduledDate: scheduledDate.toISOString() });
         }
-        await enforcePrepBufferOnScheduledDays(result.scheduled, calendarEvents);
       }
       return result;
     } catch (error) {
@@ -4331,7 +4199,6 @@ export function useAIScheduler() {
       
       // Generate new schedule for these specific tasks within the selected week
       // Shuffle tasks and enforce minimum hours for rescheduling
-      const calendarEvents = await fetchCalendarEvents(scheduleStartDate, weekEnd);
       const result = await generateSchedulePlan(
         tasksForReschedule,
         { startDate: scheduleStartDate, endDate: weekEnd },
@@ -4342,7 +4209,6 @@ export function useAIScheduler() {
         for (const { task, scheduledDate } of result.scheduled) {
           await updateTask(task.id, { scheduledDate: scheduledDate.toISOString() });
         }
-        await enforcePrepBufferOnScheduledDays(result.scheduled, calendarEvents);
       }
       return result;
     } catch (error) {
@@ -4395,7 +4261,6 @@ export function useAIScheduler() {
       
       // Generate new schedule for these specific tasks within the selected month
       // Shuffle tasks and enforce minimum hours for rescheduling
-      const calendarEvents = await fetchCalendarEvents(scheduleStartDate, monthEnd);
       const result = await generateSchedulePlan(
         tasksForReschedule,
         { startDate: scheduleStartDate, endDate: monthEnd },
@@ -4406,7 +4271,6 @@ export function useAIScheduler() {
         for (const { task, scheduledDate } of result.scheduled) {
           await updateTask(task.id, { scheduledDate: scheduledDate.toISOString() });
         }
-        await enforcePrepBufferOnScheduledDays(result.scheduled, calendarEvents);
       }
       return result;
     } catch (error) {

@@ -452,6 +452,14 @@ export function formatRolloverTaskList(titles: string[], shown = ROLLOVER_UI_TEX
   return `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
 }
 
+/** Told to the user when a calendar event takes a task's time. */
+export const CALENDAR_MOVE_UI_TEXT = {
+  movedOne: (title: string, when: string) => `Moved "${title}" to ${when}`,
+  movedMany: (count: number) => `Moved ${count} tasks off your calendar events`,
+  reason: (eventTitle: string) => `"${eventTitle}" is on your calendar at the old time.`,
+  listed: (title: string, when: string) => `"${title}": ${when}`,
+} as const;
+
 /** Rollover notifications and the ask-before-rolling prompt. */
 export const ROLLOVER_UI_TEXT = {
   listedTitles: 3,

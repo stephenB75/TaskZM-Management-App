@@ -40,6 +40,7 @@ const FoldersPanel = lazyWithRetry(() => import('./components/FoldersPanel').the
 const NotificationsPanel = lazyWithRetry(() => import('./components/NotificationsPanel').then(m => ({ default: m.NotificationsPanel })));
 const AIRecommendationPanel = lazyWithRetry(() => import('./components/AIRecommendationPanel').then(m => ({ default: m.AIRecommendationPanel })));
 import { useAIScheduler, type SchedulePlan } from './hooks/useAIScheduler';
+import { useTasksClearOfEvents } from './hooks/useTasksClearOfEvents';
 import { useAwardChecker } from './hooks/useAwardChecker';
 import { useDemoActivity } from './hooks/useDemoActivity';
 import { useMobileLayout } from './hooks/useMobileLayout';
@@ -258,6 +259,7 @@ export default function AppContent() {
   const upcomingAndDueNowCount = getTodayAgendaBadgeCount(tasks);
   
   useAwardChecker();
+  useTasksClearOfEvents();
   
   // Strategic upgrade prompts for new free users
   useEffect(() => {

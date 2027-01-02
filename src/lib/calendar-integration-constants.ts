@@ -68,6 +68,9 @@ export const CALENDAR_PROVIDER_EVENT_SOURCE_LABELS: Record<CalendarProviderId, s
   apple: 'iCloud',
 };
 
+/** Start of the event UID the server writes when it copies a task to the user's calendar. */
+export const CALENDAR_TASK_COPY_UID_PREFIX = 'taskzm-';
+
 /** Settings panel: label for each provider toggle (e.g. "Google Calendar"). */
 export const CALENDAR_SETTINGS_LABELS: Record<CalendarProviderId, string> = {
   google: 'Google Calendar',

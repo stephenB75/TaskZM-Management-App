@@ -232,6 +232,19 @@ function scheduleBatchedCalendarFetch(
   });
 }
 
+/** Events for a date range outside React, from the same source and cache the calendar views use. */
+export async function loadCalendarEvents(
+  startDate: Date,
+  endDate: Date,
+  providers: CalendarProviderKey[],
+  accessToken: string,
+): Promise<CalendarEvent[]> {
+  if (providers.length === 0) return [];
+  const { startIso, endIso } = toCalendarQueryRangeIso(startDate, endDate);
+  return findSupersetCachedEvents(startIso, endIso, providers)
+    ?? scheduleBatchedCalendarFetch(startIso, endIso, providers, accessToken, getBrowserTimezone());
+}
+
 interface CalendarEventsCache {
   [key: string]: CacheEntry;
 }
