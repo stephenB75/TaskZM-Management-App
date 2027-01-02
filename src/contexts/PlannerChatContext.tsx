@@ -121,6 +121,8 @@ interface PlannerChatValue {
   skipAll: () => void;
   scheduleInbox: () => Promise<void>;
   reschedule: (range: PlannerRescheduleRange) => Promise<void>;
+  /** How many planned tasks a reschedule of this range would move. */
+  rescheduleCount: (range: PlannerRescheduleRange) => number;
   /** Preview a lighter day. Changes nothing. */
   planDayReset: (energy: DayEnergy) => Promise<DayResetPlan>;
   applyDayReset: (plan: DayResetPlan) => Promise<void>;
@@ -672,32 +674,36 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     ].filter(Boolean).join(' ') || replies.inboxEmpty));
   }), [canAutoSchedule, countUsage, run, say, scheduleAllTasks, unscheduledCount]);
 
+  const rescheduleCount = useCallback((range: PlannerRescheduleRange) => {
+    const today = startOfDay(new Date());
+    const planned =
+      range === 'day'
+        ? getScheduledTasksForDay(today)
+        : range === 'week'
+          ? getScheduledTasksForWeek(startOfPlannerWeek(today))
+          : getScheduledTasksForMonth(today);
+    return planned.length;
+  }, [getScheduledTasksForDay, getScheduledTasksForMonth, getScheduledTasksForWeek]);
+
   const reschedule = useCallback((range: PlannerRescheduleRange) => run(async () => {
     const { replies } = PLANNER_UI_TEXT;
     if (!hasFeature('aiScheduler')) {
       say(message('planner', replies.aiUnavailable));
       return;
     }
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const weekStart = startOfPlannerWeek(today);
-    const count =
-      range === 'day'
-        ? getScheduledTasksForDay(today).length
-        : range === 'week'
-          ? getScheduledTasksForWeek(weekStart).length
-          : getScheduledTasksForMonth(today).length;
+    const today = startOfDay(new Date());
+    const count = rescheduleCount(range);
     if (count === 0) {
       say(message('planner', replies.nothingToReschedule(range)));
       return;
     }
     const result: ScheduleResult =
-      range === 'day' ? await rescheduleDay(today) : range === 'week' ? await rescheduleWeek(weekStart) : await rescheduleMonth(today);
+      range === 'day' ? await rescheduleDay(today) : range === 'week' ? await rescheduleWeek(startOfPlannerWeek(today)) : await rescheduleMonth(today);
     say(message('planner', [
       replies.rescheduled(result.scheduled.length || count, range),
       result.exceedsLimit.length > 0 ? replies.unplaced(result.exceedsLimit.length) : '',
     ].filter(Boolean).join(' ')));
-  }), [getScheduledTasksForDay, getScheduledTasksForMonth, getScheduledTasksForWeek, hasFeature, rescheduleDay, rescheduleMonth, rescheduleWeek, run, say]);
+  }), [hasFeature, rescheduleCount, rescheduleDay, rescheduleMonth, rescheduleWeek, run, say]);
 
   const planDayReset = useCallback(async (energy: DayEnergy): Promise<DayResetPlan> => {
     const now = new Date();
@@ -1394,11 +1400,12 @@ export function PlannerChatProvider({ children }: { children: React.ReactNode })
     skipAll,
     scheduleInbox,
     reschedule,
+    rescheduleCount,
     planDayReset,
     applyDayReset,
     undoDayReset,
     clear,
-  }), [state, busy, send, sortThoughts, setThoughtText, makeTaskFromThought, dismissThought, answerQuestion, skipQuestion, skipAllQuestions, updateDraft, tryAnotherDay, suggestsTimes, acceptDraft, skipDraft, acceptAll, skipAll, scheduleInbox, reschedule, planDayReset, applyDayReset, undoDayReset, clear]);
+  }), [state, busy, send, sortThoughts, setThoughtText, makeTaskFromThought, dismissThought, answerQuestion, skipQuestion, skipAllQuestions, updateDraft, tryAnotherDay, suggestsTimes, acceptDraft, skipDraft, acceptAll, skipAll, scheduleInbox, reschedule, rescheduleCount, planDayReset, applyDayReset, undoDayReset, clear]);
 
   return <PlannerChatContext.Provider value={value}>{children}</PlannerChatContext.Provider>;
 }

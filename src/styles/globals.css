@@ -1136,6 +1136,135 @@ html[data-keyboard-open="true"] .native-hide-with-keyboard {
   line-height: 1.2;
   color: var(--foreground);
 }
+.planner-stages {
+  display: flex;
+  align-items: center;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.planner-stages li + li::before {
+  content: "\2192";
+  margin: 0 6px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.planner-stages li[aria-current="step"] {
+  font-weight: 700;
+  color: var(--pop-blue-ink);
+}
+/* Reschedule: the one orange block in the panel, always in view under the title. */
+.planner-reschedule {
+  flex: none;
+  margin: 12px 12px 4px;
+  border-radius: 20px;
+  color: var(--pop-orange-ink);
+  background: var(--pop-orange);
+}
+.planner-reschedule button {
+  cursor: pointer;
+}
+.planner-reschedule button:focus-visible {
+  outline: 2px solid var(--pop-orange-ink);
+  outline-offset: 2px;
+}
+.planner-reschedule-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px 10px 10px;
+  border: 0;
+  border-radius: 20px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+}
+.planner-reschedule-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  color: var(--pop-orange);
+  background: var(--pop-orange-ink);
+}
+.planner-reschedule-head strong,
+.planner-reschedule-head small {
+  display: block;
+}
+.planner-reschedule-head strong {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.planner-reschedule-head small {
+  font-size: 12px;
+  line-height: 1.35;
+}
+.planner-reschedule-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 10px 10px;
+}
+.planner-reschedule-ranges {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+}
+.planner-reschedule-ranges button {
+  height: 34px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: inherit;
+  background: transparent;
+}
+.planner-reschedule-ranges button[aria-pressed="true"] {
+  background: var(--card);
+}
+.planner-reschedule .planner-reschedule-go {
+  height: 40px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pop-orange);
+  background: var(--pop-orange-ink);
+}
+.planner-reschedule .planner-reschedule-go:disabled {
+  color: inherit;
+  background: transparent;
+  cursor: default;
+}
+.planner-reschedule-body p {
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+}
+.planner-reschedule-body p button {
+  min-height: 28px;
+  padding: 0 2px;
+  border: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: inherit;
+  background: transparent;
+}
 .planner-scroll {
   flex: 1;
   min-height: 0;
@@ -1720,6 +1849,10 @@ span.planner-still-open {
 }
 
 /* Chat */
+.planner-chat-body > .planner-reply,
+.planner-draft {
+  scroll-margin-top: 12px;
+}
 .planner-chat-body {
   display: flex;
   flex-direction: column;
@@ -1903,7 +2036,7 @@ span.planner-still-open {
 }
 /* One question at a time, next to the message box that answers it. */
 .planner-question {
-  flex: none;
+  flex: 0 1 auto;
   max-height: 60%;
   margin: 12px 12px 0;
   padding: 14px;
@@ -1942,12 +2075,28 @@ span.planner-still-open {
   margin-top: 6px;
 }
 .planner-drafts-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
   padding-bottom: 12px;
+}
+.planner-drafts-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+/* The last step: in reach above the message box however long the list is. */
+.planner-save-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px 0;
+  border-top: 1px solid var(--border);
+}
+.planner-save-bar .planner-pill {
+  height: 40px;
+  padding: 0 20px;
+  font-size: 14px;
 }
 .planner-draft {
   display: flex;

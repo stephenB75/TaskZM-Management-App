@@ -1,11 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu';
 import { usePlannerChat } from '../../contexts/PlannerChatContext';
 import { useTasks } from '../../contexts/TaskContext';
 import { useAI } from '../../contexts/AIContext';
@@ -18,7 +12,6 @@ import type { Task } from '../../types';
 import {
   PLANNER_COMPOSER_FOCUS_EVENT,
   PLANNER_UI_TEXT,
-  type PlannerRescheduleRange,
 } from '../../lib/navigation-constants';
 import { PLANNER_LAYOUT } from '../../lib/layout-constants';
 import { formatTaskWhen } from '../../lib/planner-chat';
@@ -26,12 +19,13 @@ import { triggerSelectionHaptic } from '../../lib/native-haptics';
 import { PlannerDraftCard, draftCardId } from './PlannerDraftCard';
 import { PlannerPriorityPill } from './PlannerPriorityPill';
 import { PlannerQuestionCard } from './PlannerQuestionCard';
+import { PlannerReschedule } from './PlannerReschedule';
 import { ThoughtDump } from './ThoughtDump';
 import { useDictation } from './useDictation';
 
 const TEXT = PLANNER_UI_TEXT.chat;
 const THOUGHTS = PLANNER_UI_TEXT.thoughts;
-const RANGES: PlannerRescheduleRange[] = ['day', 'week', 'month'];
+const STAGES = ['dump', 'check', 'save'] as const;
 
 function PlannerReplyTasks({ taskIds, tasks, onOpen }: { taskIds: string[]; tasks: Task[]; onOpen: (task: Task) => void }) {
   const now = new Date();
@@ -76,7 +70,6 @@ export function PlannerChat({ className }: { className?: string }) {
     thoughtText,
     acceptAll,
     skipAll,
-    reschedule,
     clear,
   } = usePlannerChat();
   const { tasks } = useTasks();
@@ -159,42 +152,27 @@ export function PlannerChat({ className }: { className?: string }) {
   const isEmpty = messages.length === 0 && !hasDrafts;
   // An empty chat leads with the thought dump; afterwards it opens in place of the message box.
   const dumpInComposer = dumpOpen && !isEmpty;
-
+  const stage: (typeof STAGES)[number] = dumpInComposer || !hasDrafts ? 'dump' : question ? 'check' : 'save';
 
   return (
     <section className={`planner-panel ${className ?? ''}`} aria-label={TEXT.title} data-tour="planner-chat">
       <header className="planner-header">
         <div className="min-w-0">
-          <span className="planner-eyebrow">{TEXT.eyebrow}</span>
           <h2 className="planner-title">{TEXT.title}</h2>
+          <ol className="planner-stages" aria-label={TEXT.stagesLabel}>
+            {STAGES.map((name) => (
+              <li key={name} aria-current={name === stage ? 'step' : undefined}>{TEXT.stages[name]}</li>
+            ))}
+          </ol>
         </div>
-        <div className="flex items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className="planner-pill" disabled={busy}>
-                <Icon name="refresh" size={PLANNER_LAYOUT.iconSmPx} />
-                {TEXT.reschedule}
-                <Icon name="chevron-down" size={PLANNER_LAYOUT.iconXsPx} />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {RANGES.map((range) => (
-                <DropdownMenuItem key={range} onSelect={() => void reschedule(range)}>
-                  <span className="flex flex-col">
-                    <span className="font-semibold">{TEXT.rescheduleOptions[range].label}</span>
-                    <span className="text-xs text-muted-foreground">{TEXT.rescheduleOptions[range].hint}</span>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {!isEmpty ? (
-            <button type="button" className="planner-icon-btn" aria-label={TEXT.clear} onClick={clear} disabled={busy}>
-              <Icon name="trash" size={PLANNER_LAYOUT.iconMdPx} />
-            </button>
-          ) : null}
-        </div>
+        {!isEmpty ? (
+          <button type="button" className="planner-icon-btn" aria-label={TEXT.clear} onClick={clear} disabled={busy}>
+            <Icon name="trash" size={PLANNER_LAYOUT.iconMdPx} />
+          </button>
+        ) : null}
       </header>
+      {/* Phones start it closed, so the whole thought dump fits on the first screen. */}
+      <PlannerReschedule startOpen={isEmpty && !isMobileLayout} moment={isEmpty ? 'empty' : stage} />
 
       <div className="planner-scroll">
         <div className="planner-chat-body">
@@ -269,20 +247,8 @@ export function PlannerChat({ className }: { className?: string }) {
           {drafts.length > 0 ? (
             <section className="planner-drafts" aria-label={TEXT.draftsTitle}>
               <div className="planner-drafts-head">
-                <div className="min-w-0">
-                  <span className="planner-eyebrow">{TEXT.draftsTitle}</span>
-                  <p>{TEXT.draftsHint}</p>
-                </div>
-                {drafts.length > 1 ? (
-                  <div className="flex gap-1">
-                    <button type="button" className="planner-pill" onClick={skipAll} disabled={busy}>
-                      {TEXT.skipAll}
-                    </button>
-                    <button type="button" className="planner-pill planner-pill--dark" onClick={() => void acceptAll()} disabled={busy}>
-                      {TEXT.acceptAll}
-                    </button>
-                  </div>
-                ) : null}
+                <h3>{TEXT.draftsTitle}</h3>
+                <p>{TEXT.draftsHint}</p>
               </div>
               {drafts.map((draft) => (
                 <PlannerDraftCard key={draft.id} draft={draft} isAskedAbout={question?.draftId === draft.id} />
@@ -308,6 +274,16 @@ export function PlannerChat({ className }: { className?: string }) {
       </div>
 
       {!dumpInComposer ? <PlannerQuestionCard /> : null}
+      {stage === 'save' && drafts.length > 1 ? (
+        <div className="planner-save-bar">
+          <button type="button" className="planner-link" onClick={skipAll} disabled={busy}>
+            {TEXT.skipAll}
+          </button>
+          <button type="button" className="planner-pill planner-pill--dark" onClick={() => void acceptAll()} disabled={busy}>
+            {TEXT.acceptAll(drafts.length)}
+          </button>
+        </div>
+      ) : null}
       {dumpInComposer ? (
         <div className="planner-dump-dock">
           <ThoughtDump showMic={showMic} autoFocus onSorted={() => setDumpOpen(false)} onClose={() => setDumpOpen(false)} />
